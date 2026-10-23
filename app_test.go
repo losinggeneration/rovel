@@ -1489,6 +1489,178 @@ func TestTerminalReplyBypassesFocusedInputDispatch(t *testing.T) {
 	}
 }
 
+func TestSuspendLifecycleHooks(t *testing.T) {
+	for _, path := range []string{"direct", "signal"} {
+		t.Run(path, func(t *testing.T) {
+			be := newSignalBackend(geom.Size{W: 80, H: 24})
+			root := newCountingRoot()
+			var order []string
+			var paintsBefore int32
+			app, err := New(AppOpts{
+				Backend: be,
+				OnSuspend: func() error {
+					if be.suspendCalls.Load() != 0 {
+						t.Error("suspend hook ran after backend suspension")
+					}
+					order = append(order, "suspend")
+					return nil
+				},
+				OnResume: func() error {
+					if be.suspendCalls.Load() != 1 {
+						t.Error("resume hook ran before backend resumed")
+					}
+					if root.paints.Load() != paintsBefore {
+						t.Error("resume hook ran after repaint")
+					}
+					order = append(order, "resume")
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.SetRoot(root)
+			if err := app.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := app.Restore(); err != nil {
+					t.Error(err)
+				}
+			}()
+			paintsBefore = root.paints.Load()
+			if path == "direct" {
+				if err := app.Suspend(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				app.opts.OnResume = func() error {
+					if be.suspendCalls.Load() != 1 {
+						t.Error("resume hook ran before backend resumed")
+					}
+					order = append(order, "resume")
+					app.Quit()
+					return nil
+				}
+				be.sigCh <- backend.SignalSuspend
+				if err := app.Run(); err != nil {
+					t.Fatal(err)
+				}
+				be.Close()
+			}
+			if len(order) != 2 || order[0] != "suspend" || order[1] != "resume" {
+				t.Fatalf("hook order = %v", order)
+			}
+		})
+	}
+}
+
+func TestSuspendLifecycleHookErrors(t *testing.T) {
+	want := errors.New("lifecycle failure")
+	for _, phase := range []string{"suspend", "backend", "resume", "unsupported"} {
+		t.Run(phase, func(t *testing.T) {
+			be := newSignalBackend(geom.Size{W: 20, H: 4})
+			var hooks []string
+			opts := AppOpts{
+				Backend: be,
+				OnSuspend: func() error {
+					hooks = append(hooks, "suspend")
+					if phase == "suspend" {
+						return want
+					}
+					return nil
+				},
+				OnResume: func() error {
+					hooks = append(hooks, "resume")
+					if phase == "resume" {
+						return want
+					}
+					return nil
+				},
+			}
+			if phase == "backend" {
+				be.suspendErr = want
+			}
+			if phase == "unsupported" {
+				opts.Backend = headless.New(geom.Size{W: 20, H: 4})
+			}
+			app, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.SetRoot(newCountingRoot())
+			if err := app.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := app.Restore(); err != nil {
+					t.Error(err)
+				}
+			}()
+			err = app.Suspend()
+			if phase == "unsupported" {
+				if !errors.Is(err, ErrSuspendUnsupported) || len(hooks) != 0 {
+					t.Fatalf("unsupported = %v, hooks %v", err, hooks)
+				}
+				return
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("Suspend = %v", err)
+			}
+			if phase == "suspend" && be.suspendCalls.Load() != 0 {
+				t.Fatal("backend suspended after failing hook")
+			}
+			if phase != "resume" && len(hooks) != 1 {
+				t.Fatalf("resume ran after failure: %v", hooks)
+			}
+		})
+	}
+}
+
+func TestClipboardWriteOverrideReachesSharedContext(t *testing.T) {
+	be := &clipboardErrBackend{Backend: headless.New(geom.Size{W: 20, H: 4}), err: errors.New("backend should not run")}
+	app := enableSignalApp(t, be, newCountingRoot())
+	defer be.Close()
+	want := errors.New("writer failed")
+	var copied string
+	app.opts.ClipboardWrite = func(s string) error { copied = s; return want }
+	app.ctx = nil
+	app.mkCtx().ClipboardWrite("hello")
+	if copied != "hello" || !containsErr(app.Errors(), want) {
+		t.Fatalf("copy=%q errors=%v", copied, app.Errors())
+	}
+}
+
+func TestResetMouseStateDropsClicksAndGrab(t *testing.T) {
+	app, err := New(AppOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	press := MouseEvent{Button: MouseButtonLeft, Action: event.MousePress, X: 2, Y: 1}
+	release := press
+	release.Action = event.MouseRelease
+	app.enrichMouseEvent(&press)
+	app.enrichMouseEvent(&release)
+	app.enrichMouseEvent(&press)
+	if press.ClickCount != 2 {
+		t.Fatalf("count before reset = %d", press.ClickCount)
+	}
+	app.mouse.grab = newCountingRoot()
+	app.ResetMouseState()
+	if app.mouse != (mouseState{}) {
+		t.Fatalf("mouse after reset = %+v", app.mouse)
+	}
+	move := MouseEvent{Action: event.MouseMove, X: 3, Y: 1}
+	app.enrichMouseEvent(&move)
+	if move.Action != event.MouseMove {
+		t.Fatal("stale press promoted motion to drag")
+	}
+	app.enrichMouseEvent(&press)
+	if press.ClickCount != 1 {
+		t.Fatalf("count after reset = %d", press.ClickCount)
+	}
+}
+
 type wheelRoutingView struct {
 	*testView
 	events  []Event

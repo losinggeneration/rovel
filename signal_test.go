@@ -36,6 +36,9 @@ func (b *signalBackend) Signals() <-chan backend.LifecycleSignal { return b.sigC
 
 func (b *signalBackend) Suspend() error {
 	b.suspendCalls.Add(1)
+	if err := b.SetInputFeatures(backend.InputFeatures{}); err != nil {
+		return err
+	}
 
 	select {
 	case b.suspended <- struct{}{}:
@@ -125,6 +128,31 @@ func TestSignal_SuspendOrchestration(t *testing.T) {
 	// Suspend must trigger a repaint on resume.
 	if root.paints.Load() <= paintsBefore {
 		t.Fatalf("no repaint after resume: paints=%d, before=%d", root.paints.Load(), paintsBefore)
+	}
+}
+
+func TestSignal_SuspendRestoresInputFeatures(t *testing.T) {
+	be := newSignalBackend(geom.Size{W: 80, H: 24})
+	app, err := New(AppOpts{Backend: be, Input: InputOpts{Mouse: true, BracketedPaste: true, ModifiedKeys: true}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	app.SetRoot(newCountingRoot())
+	if err := app.Enable(); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	want := be.Features()
+	if !want.Mouse || !want.BracketedPaste {
+		t.Fatalf("features before suspend = %+v", want)
+	}
+	if err := app.Suspend(); err != nil {
+		t.Fatalf("Suspend: %v", err)
+	}
+	if got := be.Features(); got != want {
+		t.Fatalf("features after resume = %+v, want %+v", got, want)
+	}
+	if err := app.Restore(); err != nil {
+		t.Fatalf("Restore: %v", err)
 	}
 }
 

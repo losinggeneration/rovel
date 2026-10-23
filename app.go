@@ -39,6 +39,8 @@
 package rovel
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -102,6 +104,7 @@ type App struct {
 	resolvedTheme Theme
 	capability    style.Capability
 	inputCaps     backend.InputCapabilities
+	inputFeatures backend.InputFeatures
 
 	// ctx is the shared per-App dispatch context, built once (its closures and
 	// host-derived fields never change) and reused across every event and paint
@@ -283,6 +286,7 @@ func (a *App) Enable() error {
 	if err := a.host.SetInputFeatures(features); err != nil {
 		return unwind(err)
 	}
+	a.inputFeatures = features
 
 	// Resolve theme for capability
 	a.resolvedTheme = a.opts.Theme.Resolved(a.capability)
@@ -323,17 +327,14 @@ func (a *App) Enable() error {
 // even when Enable never ran or failed partway (the usual `defer
 // app.Restore()` pattern); whatever was not set up is skipped.
 func (a *App) Restore() error {
+	var screenErr error
 	if a.presenter != nil {
-		if err := a.presenter.RestoreScreen(); err != nil {
-			return err
-		}
+		screenErr = a.presenter.RestoreScreen()
 	}
-
 	if a.host != nil {
-		return a.host.Restore()
+		return errors.Join(screenErr, a.host.Restore())
 	}
-
-	return nil
+	return screenErr
 }
 
 // Run starts the main event loop and blocks until the application quits.
@@ -470,14 +471,28 @@ func (a *App) suspend() error {
 		return ErrSuspendUnsupported
 	}
 
+	if a.opts.OnSuspend != nil {
+		if err := a.opts.OnSuspend(); err != nil {
+			return fmt.Errorf("before suspend: %w", err)
+		}
+	}
+
 	// Tear down the screen: show cursor, reset SGR, leave/clear region.
 	if err := a.presenter.RestoreScreen(); err != nil {
+		return err
+	}
+
+	// Give the shell back its input protocols while the process is stopped.
+	if err := a.host.SetInputFeatures(backend.InputFeatures{}); err != nil {
 		return err
 	}
 
 	// Restore cooked termios, stop the process, and on resume re-enter raw
 	// mode and refresh the cached terminal size. Blocks while stopped.
 	if err := a.host.Suspend(); err != nil {
+		return err
+	}
+	if err := a.host.SetInputFeatures(a.inputFeatures); err != nil {
 		return err
 	}
 
@@ -494,6 +509,12 @@ func (a *App) suspend() error {
 	// force a full repaint.
 	if err := a.presenter.InitScreen(a.size); err != nil {
 		return err
+	}
+
+	if a.opts.OnResume != nil {
+		if err := a.opts.OnResume(); err != nil {
+			return fmt.Errorf("after resume: %w", err)
+		}
 	}
 
 	a.presenter.ResetCursor()
@@ -1295,6 +1316,12 @@ func (a *App) tryGrab(e MouseEvent, target View) {
 	a.mouse.grab = target
 }
 
+// ResetMouseState drops click history and any active pointer grab. Call on the
+// app loop before replacing content whose mouse coordinates are no longer valid.
+func (a *App) ResetMouseState() {
+	a.mouse = mouseState{}
+}
+
 const doubleClickTimeout = 500 * time.Millisecond
 
 // enrichMouseEvent updates the mouse state machine and sets ClickCount / MouseDrag.
@@ -1497,9 +1524,13 @@ func (a *App) buildCtx() *Ctx {
 		ctx.Suspend = func() error { return a.Suspend() }
 	}
 
-	if a.host != nil {
+	writeClipboard := a.opts.ClipboardWrite
+	if writeClipboard == nil && a.host != nil {
+		writeClipboard = a.host.ClipboardWrite
+	}
+	if writeClipboard != nil {
 		ctx.ClipboardWrite = func(s string) {
-			if err := a.host.ClipboardWrite(s); err != nil {
+			if err := writeClipboard(s); err != nil {
 				a.errs.Add(err)
 			}
 		}

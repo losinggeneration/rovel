@@ -249,6 +249,16 @@ type AppOpts struct {
 	// legacy step; zero enables automatic acceleration. Alt multiplies by five.
 	WheelScrollLines *int
 
+	// ClipboardWrite overrides backend clipboard writes for every view. Errors
+	// are retained in the application error buffer.
+	ClipboardWrite func(string) error
+
+	// OnSuspend runs on the app loop before terminal teardown. OnResume runs
+	// after terminal reinitialization, before layout and repaint. A hook error
+	// aborts suspension or resumption and propagates to the caller of Run/Suspend.
+	OnSuspend func() error
+	OnResume  func() error
+
 	// OnTerminalReply receives capability and color replies on the app loop,
 	// independently of focus or modal overlays.
 	OnTerminalReply func(event.TerminalReplyEvent)
