@@ -2,7 +2,6 @@ package layout
 
 import (
 	"github.com/losinggeneration/rovel"
-	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/ui"
 )
 
@@ -222,58 +221,11 @@ func (s *HStack) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 
 // HandleAction handles semantic actions for focus navigation.
 func (s *HStack) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
-	switch act {
-	case ui.ActionFocusNext:
-		focusables := s.collectFocusable()
-
-		next, atBoundary := s.findNextFocusable(focusables, ctx.FocusedID)
-		if atBoundary {
-			return false
-		}
-
-		if next != nil {
-			ctx.RequestFocus(next.ID())
-			ctx.Invalidate(s.Rect())
-
-			return true
-		}
-
-		return false
-
-	case ui.ActionFocusPrev:
-		focusables := s.collectFocusable()
-
-		prev, atBoundary := s.findPrevFocusable(focusables, ctx.FocusedID)
-		if atBoundary {
-			return false
-		}
-
-		if prev != nil {
-			ctx.RequestFocus(prev.ID())
-			ctx.Invalidate(s.Rect())
-
-			return true
-		}
-
-		return false
-	default:
-	}
-
-	return false
+	return stepFocusAction(s, act, ctx)
 }
 
 func (s *HStack) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
-	ke, ok := e.(event.KeyEvent)
-	if !ok {
-		return false
-	}
-
-	focusedDescendant := s.findFocusedDescendant(ctx.FocusedID)
-	if focusedDescendant != nil && focusedDescendant.Handle(ke, ctx) {
-		return true
-	}
-
-	return ui.HandleKey(s, ke, ctx)
+	return handleStackKey(s, e, ctx)
 }
 
 func (s *HStack) Focusable() bool {
@@ -287,64 +239,4 @@ func (s *HStack) Children() []rovel.View {
 	}
 
 	return views
-}
-
-func (s *HStack) findFocusedDescendant(id rovel.ID) rovel.View {
-	return FindByID(s, id)
-}
-
-func (s *HStack) findNextFocusable(focusables []rovel.View, currentFocusID rovel.ID) (rovel.View, bool) {
-	if len(focusables) == 0 {
-		return nil, false
-	}
-
-	currentIdx := -1
-
-	for i, v := range focusables {
-		if v.ID() == currentFocusID {
-			currentIdx = i
-
-			break
-		}
-	}
-
-	if currentIdx < 0 {
-		return focusables[0], false
-	}
-
-	if currentIdx >= len(focusables)-1 {
-		return nil, true
-	}
-
-	return focusables[currentIdx+1], false
-}
-
-func (s *HStack) collectFocusable() []rovel.View {
-	return CollectFocusable(s)
-}
-
-func (s *HStack) findPrevFocusable(focusables []rovel.View, currentFocusID rovel.ID) (rovel.View, bool) {
-	if len(focusables) == 0 {
-		return nil, false
-	}
-
-	currentIdx := -1
-
-	for i, v := range focusables {
-		if v.ID() == currentFocusID {
-			currentIdx = i
-
-			break
-		}
-	}
-
-	if currentIdx < 0 {
-		return focusables[len(focusables)-1], false
-	}
-
-	if currentIdx <= 0 {
-		return nil, true
-	}
-
-	return focusables[currentIdx-1], false
 }

@@ -1,7 +1,10 @@
 package layout
 
 import (
+	"slices"
+
 	"github.com/losinggeneration/rovel"
+	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/ui"
 )
 
@@ -137,4 +140,64 @@ func collectFocusable(c ui.Composite, visited map[rovel.ID]struct{}, out *[]rove
 			collectFocusable(nested, visited, out)
 		}
 	}
+}
+
+// handleStackKey gives a key to the focused descendant of s first, then
+// resolves it for s itself.
+func handleStackKey(s interface {
+	rovel.View
+	ui.ActionHandler
+}, e rovel.Event, ctx *rovel.Ctx) bool {
+	ke, ok := e.(event.KeyEvent)
+	if !ok {
+		return false
+	}
+
+	if focused := FindByID(s, ctx.FocusedID); focused != nil && focused.Handle(ke, ctx) {
+		return true
+	}
+
+	return ui.HandleKey(s, ke, ctx)
+}
+
+// stepFocusAction moves focus to the next or previous focusable view inside
+// root. When focus is outside root, FocusNext picks the first one and
+// FocusPrev the last. It returns false at either end so an enclosing
+// container can move focus on.
+func stepFocusAction(root rovel.View, act ui.Action, ctx *rovel.Ctx) bool {
+	var delta int
+
+	switch act {
+	case ui.ActionFocusNext:
+		delta = 1
+	case ui.ActionFocusPrev:
+		delta = -1
+	default:
+		return false
+	}
+
+	focusables := CollectFocusable(root)
+	if len(focusables) == 0 {
+		return false
+	}
+
+	i := slices.IndexFunc(focusables, func(v rovel.View) bool { return v.ID() == ctx.FocusedID })
+
+	switch {
+	case i < 0 && delta > 0:
+		i = 0
+	case i < 0:
+		i = len(focusables) - 1
+	default:
+		i += delta
+	}
+
+	if i < 0 || i >= len(focusables) {
+		return false
+	}
+
+	ctx.RequestFocus(focusables[i].ID())
+	ctx.Invalidate(root.Rect())
+
+	return true
 }
