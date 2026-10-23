@@ -19,6 +19,7 @@
 package sdl
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/losinggeneration/rovel/backend"
@@ -177,12 +178,8 @@ func (c *Core) PresentCellFrame(frame backend.CellFrame) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	cloned := backend.CellFrame{
-		W:     frame.W,
-		H:     frame.H,
-		Cells: make([]backend.FrameCell, len(frame.Cells)),
-	}
-	copy(cloned.Cells, frame.Cells)
+	cloned := frame
+	cloned.Cells = slices.Clone(frame.Cells)
 	c.frame = cloned
 
 	return nil
@@ -205,12 +202,8 @@ func (c *Core) LastFrame() (backend.CellFrame, bool) {
 		return backend.CellFrame{}, false
 	}
 
-	out := backend.CellFrame{
-		W:     c.frame.W,
-		H:     c.frame.H,
-		Cells: make([]backend.FrameCell, len(c.frame.Cells)),
-	}
-	copy(out.Cells, c.frame.Cells)
+	out := c.frame
+	out.Cells = slices.Clone(c.frame.Cells)
 
 	return out, true
 }

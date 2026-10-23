@@ -2,9 +2,11 @@ package rovel
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/losinggeneration/rovel/backend"
+	"github.com/losinggeneration/rovel/backend/memory"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
 )
@@ -105,5 +107,161 @@ func TestRestoreScreenParksCursorOnCleanBottomLine(t *testing.T) {
 	want := "\x1b[0m\x1b[2;1H\x1b[K\x1b[?25h"
 	if !bytes.Contains(ft.visible, []byte(want)) {
 		t.Errorf("teardown = %q, want it to contain %q (SGR reset, park at row 2 col 1, erase line, show cursor)", ft.visible, want)
+	}
+}
+
+func TestFrameCursorClippingOffsetAndOverlayBoundary(t *testing.T) {
+	for _, end := range []int{3, 4} {
+		r := newCellRenderer(geom.Size{W: 10, H: 3})
+		f := r.Frame(geom.Size{W: 10, H: 3}, style.Style{}).(*cellFrame)
+		d := f.Drawer()
+		d.WithClip(geom.Rect{Y: 1, W: 10, H: 1}, func(cd Drawer) {
+			cd.WithOffset(0, -2, func(od Drawer) {
+				cursor := od.(CursorDrawer)
+				cursor.SetCursor(geom.Point{X: 3, Y: 3})
+				cursor.SetCursor(geom.Point{X: 8, Y: 0}) // An off-screen request must not replace the visible cursor.
+			})
+		})
+		d.FillRect(geom.Rect{Y: 1, W: end, H: 1}, style.Style{})
+		if f.cursor.Visible != (end == 3) || f.cursor.Position != (geom.Point{X: 3, Y: 1}) {
+			t.Fatalf("overlay end=%d cursor=%+v", end, f.cursor)
+		}
+		// A follow-up paint pass must not retain the previous focus owner's cursor.
+		f.Drawer()
+		if f.cursor.Visible {
+			t.Fatal("stale cursor survived paint pass")
+		}
+	}
+}
+
+func TestPresentFramePlacesPhysicalCursorAfterRawDraws(t *testing.T) {
+	for _, mode := range []backend.TerminalMode{backend.ModeRaw, backend.ModeCBreak} {
+		ft := &fakeANSITransport{}
+		p := newANSIPresenter(ft, mode, false)
+		if err := p.InitScreen(geom.Size{W: 8, H: 3}); err != nil {
+			t.Fatal(err)
+		}
+		f := newCellRenderer(geom.Size{W: 8, H: 3}).Frame(geom.Size{W: 8, H: 3}, style.Style{})
+		d := f.Drawer()
+		d.(CursorDrawer).SetCursor(geom.Point{X: 3, Y: 1})
+		d.(RawDrawer).DrawRaw(geom.Point{X: 0, Y: 0}, "raw")
+		if err := p.PresentFrame(f); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasSuffix(ft.visible, []byte("\x1b[?25h")) {
+			t.Fatalf("cursor not shown after raw draw: %q", ft.visible)
+		}
+		if mode == backend.ModeRaw && !bytes.Contains(ft.visible, []byte("\x1b[2;4H\x1b[?25h")) {
+			t.Fatalf("cursor not placed: %q", ft.visible)
+		}
+		ft.visible = nil
+		if err := p.PresentFrame(newCellRenderer(geom.Size{W: 8, H: 3}).Frame(geom.Size{W: 8, H: 3}, style.Style{})); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasSuffix(ft.visible, []byte("\x1b[?25l")) {
+			t.Fatalf("missing cursor not hidden: %q", ft.visible)
+		}
+	}
+}
+
+type cursorPaintView struct {
+	*testView
+}
+
+func (v *cursorPaintView) Paint(d Drawer, ctx *Ctx) {
+	d.FillRect(v.rect, ctx.Theme.Base)
+	d.DrawText(geom.Point{X: v.rect.X, Y: v.rect.Y}, "abcdef", ctx.Theme.Base)
+	if ctx.FocusedID == v.id {
+		d.(CursorDrawer).SetCursor(geom.Point{X: v.rect.X + 3, Y: v.rect.Y})
+	}
+}
+
+func TestCursorFollowsFocusAcrossOverlayDamage(t *testing.T) {
+	be := memory.New(geom.Size{W: 12, H: 4})
+	defer be.Close()
+	app, err := New(AppOpts{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &cursorPaintView{testView: newTestView(true)}
+	app.SetRoot(root)
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := app.Restore(); err != nil {
+			t.Error(err)
+		}
+	}()
+	check := func(want backend.Cursor) {
+		t.Helper()
+		f, ok := be.LastFrame()
+		if !ok || f.Cursor != want {
+			t.Fatalf("cursor=%+v want %+v", f.Cursor, want)
+		}
+		frames := be.Frames()
+		if frames[len(frames)-1].Cursor != want {
+			t.Fatal("frame history lost cursor")
+		}
+	}
+	baseCursor := backend.Cursor{Position: geom.Point{X: 3}, Visible: true}
+	check(baseCursor)
+	overlay := newTestView(false)
+	app.ShowOverlay(OverlayOpts{Root: overlay, Place: testPlacement{rect: geom.Rect{W: 3, H: 1}}})
+	app.render()
+	check(baseCursor)
+	app.DismissOverlay()
+	overlay = newTestView(false)
+	app.ShowOverlay(OverlayOpts{Root: overlay, Place: testPlacement{rect: geom.Rect{W: 4, H: 1}}})
+	app.render()
+	check(backend.Cursor{Position: baseCursor.Position})
+	app.DismissOverlay()
+	app.render()
+	check(baseCursor)
+	focusedOverlay := &cursorPaintView{testView: newTestView(true)}
+	app.ShowOverlay(OverlayOpts{Root: focusedOverlay, Modal: true, Place: testPlacement{rect: geom.Rect{X: 2, Y: 2, W: 6, H: 1}}})
+	app.render()
+	check(backend.Cursor{Position: geom.Point{X: 5, Y: 2}, Visible: true})
+	app.DismissOverlay()
+	app.render()
+	check(baseCursor)
+	app.handleResizeEvent(ResizeEvent{W: 10, H: 5})
+	app.render()
+	check(baseCursor)
+	app.setRequestFocus(0)
+	app.InvalidateAll()
+	app.render()
+	check(backend.Cursor{})
+}
+
+type cursorFailTransport struct {
+	fakeANSITransport
+	writeErr error
+	flushErr error
+}
+
+func (t *cursorFailTransport) Write(p []byte) (int, error) {
+	if t.writeErr != nil {
+		return 0, t.writeErr
+	}
+	return t.fakeANSITransport.Write(p)
+}
+func (t *cursorFailTransport) Flush() error { return t.flushErr }
+
+func TestCursorOnlyFramePreservesTransportErrors(t *testing.T) {
+	failure := errors.New("cursor transport failure")
+	for _, write := range []bool{false, true} {
+		transport := &cursorFailTransport{}
+		if write {
+			transport.writeErr = failure
+		} else {
+			transport.flushErr = failure
+		}
+		presenter := newANSIPresenter(transport, backend.ModeRaw, false)
+		frame := newCellRenderer(geom.Size{W: 8, H: 3}).Frame(geom.Size{W: 8, H: 3}, style.Style{})
+		frame.Drawer().(CursorDrawer).SetCursor(geom.Point{X: 2, Y: 1})
+		if err := presenter.PresentFrame(frame); !errors.Is(err, failure) {
+			t.Fatalf("error=%v want %v", err, failure)
+		}
 	}
 }

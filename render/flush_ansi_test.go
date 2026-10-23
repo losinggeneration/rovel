@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/losinggeneration/rovel/backend"
+	"github.com/losinggeneration/rovel/geom"
+
 	"github.com/losinggeneration/rovel/style"
 )
 
@@ -634,5 +637,28 @@ func TestANSIFlusher_ParkBottom(t *testing.T) {
 
 	if f.curX != 0 || f.curY != 23 || f.relative {
 		t.Errorf("ParkBottom() tracking = (%d,%d) relative=%v, want (0,23) relative=false", f.curX, f.curY, f.relative)
+	}
+}
+
+func TestRawPreservesTrackedCursorForInlineAndAbsoluteFrames(t *testing.T) {
+	for _, relative := range []bool{false, true} {
+		var buf bytes.Buffer
+		f := NewANSIFlusher(&buf)
+		f.SetRelative(relative)
+		if err := f.Raw(1, 3, "raw\x1b[2B"); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasSuffix(buf.Bytes(), []byte("\x1b7raw\x1b[2B\x1b8")) {
+			t.Fatalf("raw output=%q", buf.String())
+		}
+		if f.curX != 3 || f.curY != 1 {
+			t.Fatalf("tracked cursor=(%d,%d)", f.curX, f.curY)
+		}
+		if err := f.PresentCursor(backend.Cursor{Position: geom.Point{X: 3, Y: 1}, Visible: true}); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasSuffix(buf.Bytes(), []byte("\x1b8\x1b[?25h")) {
+			t.Fatalf("cursor moved after restored raw output: %q", buf.String())
+		}
 	}
 }

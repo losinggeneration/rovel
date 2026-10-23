@@ -132,10 +132,17 @@ type FrameCell struct {
 	WideCont bool
 }
 
+// Cursor is the visible text insertion point in screen coordinates.
+type Cursor struct {
+	Position geom.Point
+	Visible  bool
+}
+
 // CellFrame is a presented logical cell frame.
 type CellFrame struct {
-	W, H  int
-	Cells []FrameCell
+	Cursor Cursor
+	W, H   int
+	Cells  []FrameCell
 }
 
 // CellFrameSink is implemented by backends that accept logical cell frames

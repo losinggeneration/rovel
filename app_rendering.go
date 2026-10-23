@@ -48,6 +48,7 @@ type cellFrame struct {
 	size     geom.Size
 	base     style.Style
 	raw      []rawDraw
+	cursor   backend.Cursor
 }
 
 func newCellRenderer(size geom.Size) *cellRenderer {
@@ -118,7 +119,8 @@ func (f *cellFrame) Drawer() Drawer {
 	clip := geom.Rect{X: 0, Y: 0, W: f.size.W, H: f.size.H}
 	rp := render.NewPainter(f.backBuf, clip, f.base)
 
-	return newDrawerWithRaw(NewPainter(rp, f.base), &f.raw)
+	f.cursor = backend.Cursor{}
+	return &painterDrawer{p: NewPainter(rp, f.base), raw: &f.raw, cursor: &f.cursor}
 }
 
 func (f *cellFrame) RawDraws() []rawDraw {
@@ -152,9 +154,10 @@ func (p *cellFramePresenter) cellFrameFor(f *cellFrame) backend.CellFrame {
 	}
 
 	return backend.CellFrame{
-		W:     f.size.W,
-		H:     f.size.H,
-		Cells: p.cells,
+		Cursor: f.cursor,
+		W:      f.size.W,
+		H:      f.size.H,
+		Cells:  p.cells,
 	}
 }
 
@@ -268,6 +271,9 @@ func (p *ansiPresenter) PresentFrame(frame runtimeFrame) error {
 		return nil
 	}
 
+	if err := p.flusher.HideCursor(); err != nil {
+		return err
+	}
 	runs := render.DiffRuns(f.backBuf, f.frontBuf, f.damage)
 	if len(runs) > 0 {
 		err := p.flusher.FlushRuns(f.backBuf, f.frontBuf, runs)
@@ -282,6 +288,9 @@ func (p *ansiPresenter) PresentFrame(frame runtimeFrame) error {
 		}
 	}
 
+	if err := p.flusher.PresentCursor(f.cursor); err != nil {
+		return err
+	}
 	return p.transport.Flush()
 }
 

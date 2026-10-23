@@ -9,6 +9,7 @@
 package memory
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/losinggeneration/rovel/backend"
@@ -103,12 +104,8 @@ func (b *Backend) PresentCellFrame(frame backend.CellFrame) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	cloned := backend.CellFrame{
-		W:     frame.W,
-		H:     frame.H,
-		Cells: make([]backend.FrameCell, len(frame.Cells)),
-	}
-	copy(cloned.Cells, frame.Cells)
+	cloned := frame
+	cloned.Cells = slices.Clone(frame.Cells)
 	b.frames = append(b.frames, cloned)
 
 	return nil
@@ -151,12 +148,8 @@ func (b *Backend) LastFrame() (backend.CellFrame, bool) {
 	}
 
 	frame := b.frames[len(b.frames)-1]
-	cloned := backend.CellFrame{
-		W:     frame.W,
-		H:     frame.H,
-		Cells: make([]backend.FrameCell, len(frame.Cells)),
-	}
-	copy(cloned.Cells, frame.Cells)
+	cloned := frame
+	cloned.Cells = slices.Clone(frame.Cells)
 
 	return cloned, true
 }
@@ -168,12 +161,8 @@ func (b *Backend) Frames() []backend.CellFrame {
 
 	out := make([]backend.CellFrame, len(b.frames))
 	for i, frame := range b.frames {
-		out[i] = backend.CellFrame{
-			W:     frame.W,
-			H:     frame.H,
-			Cells: make([]backend.FrameCell, len(frame.Cells)),
-		}
-		copy(out[i].Cells, frame.Cells)
+		out[i] = frame
+		out[i].Cells = slices.Clone(frame.Cells)
 	}
 
 	return out

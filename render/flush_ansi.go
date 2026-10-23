@@ -6,6 +6,7 @@ import (
 	"io"
 	"unicode/utf8"
 
+	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/style"
 )
 
@@ -444,8 +445,25 @@ func (f *ANSIFlusher) Raw(y, x int, s string) error {
 	if err := f.moveCursorTo(y, x); err != nil {
 		return err
 	}
-	if _, err := f.w.WriteString(s); err != nil {
+	// Raw graphics can move the terminal cursor without updating the flusher.
+	// Save and restore it so relative inline positioning keeps its anchor too.
+	if _, err := f.w.WriteString("\x1b7" + s + "\x1b8"); err != nil {
 		return err
 	}
 	return f.w.Flush()
+}
+
+// PresentCursor restores the insertion point after cell and raw output.
+func (f *ANSIFlusher) PresentCursor(cursor backend.Cursor) error {
+	if cursor.Visible {
+		if err := f.moveCursorTo(cursor.Position.Y, cursor.Position.X); err != nil {
+			return err
+		}
+		if err := f.ShowCursor(); err != nil {
+			return err
+		}
+	} else if err := f.HideCursor(); err != nil {
+		return err
+	}
+	return f.Flush()
 }

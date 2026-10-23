@@ -1,6 +1,7 @@
 package rovel
 
 import (
+	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
 )
@@ -31,6 +32,12 @@ type CellDrawer interface {
 	SetCell(x, y int, r rune, s style.Style)
 }
 
+// CursorDrawer reports a physical cursor in the same coordinates as DrawText.
+// Requests outside the current clip are ignored.
+type CursorDrawer interface {
+	SetCursor(pos geom.Point)
+}
+
 type rawDraw struct {
 	pos  geom.Point
 	text string
@@ -41,17 +48,14 @@ type RawDrawer interface {
 }
 
 type painterDrawer struct {
-	p   *Painter
-	raw *[]rawDraw
+	p      *Painter
+	raw    *[]rawDraw
+	cursor *backend.Cursor
 }
 
 // NewDrawer adapts a Painter to the Drawer interface.
 func NewDrawer(p *Painter) Drawer {
 	return &painterDrawer{p: p}
-}
-
-func newDrawerWithRaw(p *Painter, raw *[]rawDraw) Drawer {
-	return &painterDrawer{p: p, raw: raw}
 }
 
 // CellDrawerOf returns a cell-specific drawer when the current Drawer supports
@@ -63,7 +67,26 @@ func CellDrawerOf(d Drawer) (CellDrawer, bool) {
 	return cd, ok
 }
 
+func (d *painterDrawer) SetCursor(pos geom.Point) {
+	if d.cursor == nil {
+		return
+	}
+	x, y := d.p.paint.Offset()
+	pos.X += x
+	pos.Y += y
+	if d.p.ClipRect().Contains(pos) {
+		*d.cursor = backend.Cursor{Position: pos, Visible: true}
+	}
+}
+
 func (d *painterDrawer) FillRect(r geom.Rect, st style.Style) {
+	x, y := d.p.paint.Offset()
+	screen := r
+	screen.X += x
+	screen.Y += y
+	if d.cursor != nil && d.cursor.Visible && screen.Intersect(d.ClipRect()).Contains(d.cursor.Position) {
+		d.cursor.Visible = false
+	}
 	d.p.Fill(r, ' ', st)
 }
 
@@ -92,12 +115,12 @@ func (d *painterDrawer) ClipRect() geom.Rect {
 
 func (d *painterDrawer) WithClip(r geom.Rect, fn func(Drawer)) {
 	d.p.WithClip(r, func(p *Painter) {
-		fn(&painterDrawer{p: p, raw: d.raw})
+		fn(&painterDrawer{p: p, raw: d.raw, cursor: d.cursor})
 	})
 }
 
 func (d *painterDrawer) WithOffset(x, y int, fn func(Drawer)) {
 	d.p.WithOffset(x, y, func(p *Painter) {
-		fn(&painterDrawer{p: p, raw: d.raw})
+		fn(&painterDrawer{p: p, raw: d.raw, cursor: d.cursor})
 	})
 }

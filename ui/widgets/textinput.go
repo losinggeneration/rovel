@@ -136,14 +136,11 @@ func (t *TextInput) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 
 		// Check if this is the cursor position or in selection
 		hasSel := t.hasSelection()
-		cursorHere := focused && !hasSel && byteOff == t.cursor
 		inSelection := focused && hasSel && byteOff >= t.selectionRange().Start && byteOff < t.selectionRange().End
 
 		var st style.Style
 
 		switch {
-		case cursorHere:
-			st = resolveStyle(t.stFocused, ctx.Theme.Palette.Focus)
 		case inSelection:
 			st = resolveStyle(t.stSelection, ctx.Theme.Palette.Selection)
 		default:
@@ -173,14 +170,6 @@ func (t *TextInput) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 		byteOff = next
 	}
 
-	// Draw cursor at end of text if positioned there (not during selection)
-	if focused && !t.hasSelection() && t.cursor == len(t.text) && availableW > 0 {
-		cd.SetCell(x, y, ' ', resolveStyle(t.stFocused, ctx.Theme.Palette.Focus))
-
-		x++
-		availableW--
-	}
-
 	// Fill remaining space with base style
 	normalSt := resolveStyle(t.stNormal, ctx.Theme.Base)
 	for availableW > 0 {
@@ -188,6 +177,11 @@ func (t *TextInput) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 
 		x++
 		availableW--
+	}
+	if focused {
+		if cursor, ok := d.(rovel.CursorDrawer); ok {
+			cursor.SetCursor(geom.Point{X: t.rect.X + text.ColumnOf(t.text, t.cursor) - t.scrollX, Y: t.rect.Y})
+		}
 	}
 }
 
