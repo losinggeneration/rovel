@@ -3,7 +3,11 @@
 // This package is unstable before v0.1.0.
 package event
 
-import "github.com/losinggeneration/rovel/geom"
+import (
+	"unicode"
+
+	"github.com/losinggeneration/rovel/geom"
+)
 
 // Event is the interface for all events.
 type Event interface {
@@ -75,6 +79,22 @@ type KeyEvent struct {
 	Key  Key
 	Rune rune
 	Mod  ModMask
+	// ShiftedRune is the terminal-reported character produced with Shift.
+	// Rune retains the primary key identity for physical shortcut matching.
+	ShiftedRune rune
+}
+
+// TextRune returns the printable character produced by an unmodified or
+// Shift-only key. Control and Alt combinations are shortcuts, not text.
+func (e KeyEvent) TextRune() (rune, bool) {
+	if e.Key != KeyRune || e.Mod&^ModShift != 0 {
+		return 0, false
+	}
+	r := e.Rune
+	if e.Mod&ModShift != 0 && e.ShiftedRune != 0 {
+		r = e.ShiftedRune
+	}
+	return r, unicode.IsPrint(r)
 }
 
 func (KeyEvent) isEvent() {}

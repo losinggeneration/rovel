@@ -87,3 +87,25 @@ func TestMouseAction_ConstantsAreDistinct(t *testing.T) {
 		seen[a] = true
 	}
 }
+
+func TestKeyEventTextRune(t *testing.T) {
+	for _, tc := range []struct {
+		key  KeyEvent
+		want rune
+		ok   bool
+	}{
+		{KeyEvent{Key: KeyRune, Rune: '=', ShiftedRune: '+', Mod: ModShift}, '+', true},
+		{KeyEvent{Key: KeyRune, Rune: 'c', ShiftedRune: 'C', Mod: ModShift}, 'C', true},
+		{KeyEvent{Key: KeyRune, Rune: '=', ShiftedRune: '+'}, '=', true},
+		{KeyEvent{Key: KeyRune, Rune: 'é'}, 'é', true},
+		{KeyEvent{Key: KeyRune, Rune: '+', Mod: ModCtrl}, 0, false},
+		{KeyEvent{Key: KeyRune, Rune: '+', Mod: ModAlt | ModShift}, 0, false},
+		{KeyEvent{Key: KeyEnter}, 0, false},
+		{KeyEvent{Key: KeyRune, Rune: '\x7f'}, '\x7f', false},
+	} {
+		got, ok := tc.key.TextRune()
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%+v: TextRune()=(%q,%v), want (%q,%v)", tc.key, got, ok, tc.want, tc.ok)
+		}
+	}
+}

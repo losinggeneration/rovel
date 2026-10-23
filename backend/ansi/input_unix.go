@@ -4,6 +4,7 @@ package ansi
 
 import (
 	"encoding/base64"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -769,6 +770,9 @@ func (d *InputDecoder) pushCSI(
 			if mokOK && mokN == 3 && mok0 == 27 {
 				mod := csiModToMask(mok1, 2)
 				if ke, ok := dispatchCSIUEvent(mok2, mod); ok {
+					if mod&event.ModShift != 0 && strings.ContainsRune("~!@#$%^&*()_+|{}:<>?", ke.Rune) {
+						ke.ShiftedRune = ke.Rune
+					}
 					d.state = stateGround
 					d.csiN = 0
 
@@ -796,6 +800,16 @@ func (d *InputDecoder) pushCSI(
 				}
 			} else if b == 'u' {
 				if ke, ok := dispatchCSIUEvent(p0, mod); ok {
+					// Keep the primary identity and the produced character separately.
+					params := string(d.csiBuf[:d.csiN])
+					primary, _, _ := strings.Cut(params, ";")
+					_, alternate, found := strings.Cut(primary, ":")
+					if found {
+						shifted, _, _ := strings.Cut(alternate, ":")
+						if code, err := strconv.Atoi(shifted); err == nil && code >= 0 && code <= utf8.MaxRune && utf8.ValidRune(rune(code)) {
+							ke.ShiftedRune = rune(code)
+						}
+					}
 					d.state = stateGround
 					d.csiN = 0
 

@@ -1792,3 +1792,43 @@ func TestOSC52_Overflow(t *testing.T) {
 		t.Fatal("expected some events from overflow bytes processed in ground state")
 	}
 }
+
+func TestInputDecoderShiftedProducedCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		seq              string
+		primary, shifted rune
+		mod              event.ModMask
+	}{
+		{"\x1b[61:43;2u", '=', '+', event.ModShift},
+		{"\x1b[61:43;6u", '=', '+', event.ModShift | event.ModCtrl},
+		{"\x1b[91:123;4:2u", '[', '{', event.ModShift | event.ModAlt},
+		{"\x1b[99:67:99;2u", 'c', 'C', event.ModShift},
+		{"\x1b[61:43;1u", '=', '+', 0},
+		{"\x1b[27;6;43~", '+', '+', event.ModShift | event.ModCtrl},
+		{"\x1b[27;2;69~", 'E', 0, event.ModShift},
+		{"\x1b[27;2;49~", '1', 0, event.ModShift},
+		{"\x1b[61:1114112;2u", '=', 0, event.ModShift},
+		{"\x1b[61:55296;2u", '=', 0, event.ModShift},
+		{"\x1b[61::61;2u", '=', 0, event.ModShift},
+		{"\x1b[61:4294967339;2u", '=', 0, event.ModShift},
+	} {
+		t.Run(tc.seq, func(t *testing.T) {
+			for split := range len(tc.seq) + 1 {
+				d := &InputDecoder{}
+				evs := pushAll(d, []byte(tc.seq[:split]))
+				if split != 1 {
+					evs = d.FlushPending(evs)
+				}
+				evs = append(evs, pushAll(d, []byte(tc.seq[split:]))...)
+				if len(evs) != 1 {
+					t.Fatalf("split %d: events=%#v", split, evs)
+				}
+				got := ke(t, evs[0], 0)
+				want := event.KeyEvent{Key: event.KeyRune, Rune: tc.primary, ShiftedRune: tc.shifted, Mod: tc.mod}
+				if got != want {
+					t.Fatalf("split %d: key=%+v want %+v", split, got, want)
+				}
+			}
+		})
+	}
+}

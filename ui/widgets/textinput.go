@@ -228,8 +228,12 @@ func (t *TextInput) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 
 	switch ke.Key {
 	case rovel.KeyRune:
+		r, printable := ke.TextRune()
+		if !printable {
+			return false
+		}
 		// Insert character at cursor (replacing selection if any).
-		insert := text.Sanitize(string(ke.Rune))
+		insert := text.Sanitize(string(r))
 		if insert == "" {
 			return true
 		}
