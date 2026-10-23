@@ -149,21 +149,7 @@ func (s *Select) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyEnter:
-		s.openDropdown(ctx)
-
-		return true
-	case rovel.KeyRune:
-		if ke.Rune == ' ' {
-			s.openDropdown(ctx)
-
-			return true
-		}
-	default:
-	}
-
-	return false
+	return ui.HandleKey(s, ke, ctx)
 }
 
 // HandleAction handles semantic actions.
@@ -314,8 +300,13 @@ func (l *selectList) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyEsc:
+	return ui.HandleKey(l, ke, ctx)
+}
+
+// HandleAction handles semantic actions for the select list.
+func (l *selectList) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
+	switch act {
+	case ui.ActionCancel:
 		// The dropdown is a modal overlay, so without this the list would be
 		// a keyboard trap in apps that don't configure ResolveAction (whose
 		// Cancel handling otherwise dismisses the overlay at the app level).
@@ -326,43 +317,6 @@ func (l *selectList) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		}
 
 		return false
-	case rovel.KeyUp:
-		if l.focused > 0 {
-			l.focused--
-			ctx.Invalidate(l.rect)
-		}
-
-		return true
-	case rovel.KeyDown:
-		if l.focused < len(l.items)-1 {
-			l.focused++
-			ctx.Invalidate(l.rect)
-		}
-
-		return true
-	case rovel.KeyEnter:
-		if l.onSelect != nil {
-			l.onSelect(l.focused, ctx)
-		}
-
-		return true
-	case rovel.KeyRune:
-		if ke.Rune == ' ' {
-			if l.onSelect != nil {
-				l.onSelect(l.focused, ctx)
-			}
-
-			return true
-		}
-	default:
-	}
-
-	return false
-}
-
-// HandleAction handles semantic actions for the select list.
-func (l *selectList) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
-	switch act {
 	case ui.ActionActivate:
 		if l.onSelect != nil {
 			l.onSelect(l.focused, ctx)

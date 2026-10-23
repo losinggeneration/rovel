@@ -286,3 +286,24 @@ func TestVirtualListResolvedWheelLines(t *testing.T) {
 		t.Fatalf("scroll=%d want 10", v.scrollItem)
 	}
 }
+
+// PageDown/Home/End used to work only through a resolver.
+func TestVirtualListRawKeys(t *testing.T) {
+	v := NewVirtualList(VirtualListOpts{RowHeight: 1, Count: func() int { return 100 }, RenderRow: mockRenderRow("row")})
+	v.Layout(geom.Rect{W: 10, H: 5})
+
+	for _, tc := range []struct {
+		key  rovel.Key
+		want int
+	}{
+		{rovel.KeyDown, 0},
+		{rovel.KeyPageDown, 5},
+		{rovel.KeyEnd, 99},
+		{rovel.KeyHome, 0},
+	} {
+		v.Handle(rovel.KeyEvent{Key: tc.key}, nil)
+		if v.selectedIndex != tc.want {
+			t.Fatalf("key %v: selected=%d want %d", tc.key, v.selectedIndex, tc.want)
+		}
+	}
+}

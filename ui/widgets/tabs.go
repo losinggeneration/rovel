@@ -157,27 +157,11 @@ func (t *Tabs) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	}
 
 	ke, ok := e.(rovel.KeyEvent)
-	if !ok || len(t.tabs) == 0 {
+	if !ok {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyLeft:
-		if t.selected > 0 {
-			t.switchTab(ctx, t.selected-1)
-		}
-
-		return true
-	case rovel.KeyRight:
-		if t.selected < len(t.tabs)-1 {
-			t.switchTab(ctx, t.selected+1)
-		}
-
-		return true
-	default:
-	}
-
-	return false
+	return ui.HandleKey(t, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

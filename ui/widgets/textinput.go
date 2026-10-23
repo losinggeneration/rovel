@@ -220,12 +220,7 @@ func (t *TextInput) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyRune:
-		r, printable := ke.TextRune()
-		if !printable {
-			return false
-		}
+	if r, printable := ke.TextRune(); printable {
 		// Insert character at cursor (replacing selection if any).
 		insert := text.Sanitize(string(r))
 		if insert == "" {
@@ -245,38 +240,9 @@ func (t *TextInput) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		ctx.Invalidate(t.rect)
 
 		return true
-
-	case rovel.KeyLeft:
-		t.cursor = text.PrevCluster(t.text, t.cursor)
-		t.updateScroll()
-		ctx.Invalidate(t.rect)
-
-		return true
-
-	case rovel.KeyRight:
-		t.cursor = text.NextCluster(t.text, t.cursor)
-		t.updateScroll()
-		ctx.Invalidate(t.rect)
-
-		return true
-
-	case rovel.KeyBackspace:
-		t.text, t.cursor = text.DeletePrevCluster(t.text, t.cursor)
-		t.updateScroll()
-		ctx.Invalidate(t.rect)
-
-		return true
-
-	case rovel.KeyDelete:
-		t.text, t.cursor = text.DeleteNextCluster(t.text, t.cursor)
-		t.updateScroll()
-		ctx.Invalidate(t.rect)
-
-		return true
-	default:
 	}
 
-	return false
+	return ui.HandleKey(t, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

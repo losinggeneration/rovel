@@ -219,35 +219,7 @@ func (s *ScrollView) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	switch ke.Key {
-	case event.KeyUp:
-		s.ScrollBy(ctx, -1)
-
-		return true
-	case event.KeyDown:
-		s.ScrollBy(ctx, 1)
-
-		return true
-	case event.KeyPageUp:
-		s.ScrollBy(ctx, -(s.rect.H - 1))
-
-		return true
-	case event.KeyPageDown:
-		s.ScrollBy(ctx, s.rect.H-1)
-
-		return true
-	case event.KeyHome:
-		s.ScrollTo(ctx, 0)
-
-		return true
-	case event.KeyEnd:
-		s.ScrollTo(ctx, s.maxScrollY())
-
-		return true
-	default:
-	}
-
-	return false
+	return ui.HandleKey(s, ke, ctx)
 }
 
 func (s *ScrollView) ScrollPos() int {

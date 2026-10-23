@@ -219,41 +219,7 @@ func (b *Button) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	if b.disabled {
-		return false
-	}
-
-	switch ke.Key {
-	case rovel.KeyEnter:
-		if b.onPress != nil {
-			b.onPress(ctx)
-		}
-
-		if ctx != nil {
-			ctx.Invalidate(b.rect)
-		}
-
-		return true
-
-	case rovel.KeyRune:
-		// Space activates buttons in many TUIs.
-		if ke.Rune == ' ' {
-			if b.onPress != nil {
-				b.onPress(ctx)
-			}
-
-			if ctx != nil {
-				ctx.Invalidate(b.rect)
-			}
-
-			return true
-		}
-
-		return false
-
-	default:
-		return false
-	}
+	return ui.HandleKey(b, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

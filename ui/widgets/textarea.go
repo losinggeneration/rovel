@@ -419,12 +419,12 @@ func (ta *TextArea) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	if ke.Key == rovel.KeyRune {
+	if r, printable := ke.TextRune(); printable {
 		if ta.readOnly {
 			return false
 		}
 
-		insert := text.Sanitize(string(ke.Rune))
+		insert := text.Sanitize(string(r))
 		if insert == "" {
 			return true
 		}
@@ -445,7 +445,7 @@ func (ta *TextArea) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return true
 	}
 
-	return false
+	return ui.HandleKey(ta, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

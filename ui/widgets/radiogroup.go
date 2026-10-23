@@ -158,39 +158,11 @@ func (r *RadioGroup) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	}
 
 	ke, ok := e.(rovel.KeyEvent)
-	if !ok || r.disabled || len(r.items) == 0 {
+	if !ok {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyUp:
-		if r.focused > 0 {
-			r.focused--
-			ctx.Invalidate(r.rect)
-		}
-
-		return true
-	case rovel.KeyDown:
-		if r.focused < len(r.items)-1 {
-			r.focused++
-			ctx.Invalidate(r.rect)
-		}
-
-		return true
-	case rovel.KeyEnter:
-		r.selectFocused(ctx)
-
-		return true
-	case rovel.KeyRune:
-		if ke.Rune == ' ' {
-			r.selectFocused(ctx)
-
-			return true
-		}
-	default:
-	}
-
-	return false
+	return ui.HandleKey(r, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

@@ -188,13 +188,13 @@ func (v *VirtualList) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	// Handle both value and pointer key events
 	switch ev := e.(type) {
 	case rovel.KeyEvent:
-		return v.handleKey(ev, ctx)
+		return ui.HandleKey(v, ev, ctx)
 	case *rovel.KeyEvent:
 		if ev == nil {
 			return false
 		}
 
-		return v.handleKey(*ev, ctx)
+		return ui.HandleKey(v, *ev, ctx)
 	default:
 		return false
 	}
@@ -341,46 +341,6 @@ func (v *VirtualList) NotifyCountChanged(ctx *rovel.Ctx) {
 	v.clampScroll()
 	v.clampSelection()
 	v.invalidate(ctx)
-}
-
-// handleKey processes key events for selection and activation.
-func (v *VirtualList) handleKey(e rovel.KeyEvent, ctx *rovel.Ctx) bool {
-	n := v.safeCount()
-	if n == 0 {
-		return false
-	}
-
-	switch e.Key {
-	case rovel.KeyUp:
-		if v.selectedIndex == -1 {
-			v.SelectIndex(ctx, 0)
-		} else {
-			v.SelectIndex(ctx, v.selectedIndex-1)
-		}
-
-		return true
-
-	case rovel.KeyDown:
-		if v.selectedIndex == -1 {
-			v.SelectIndex(ctx, 0)
-		} else {
-			v.SelectIndex(ctx, v.selectedIndex+1)
-		}
-
-		return true
-
-	case rovel.KeyEnter:
-		if v.selectedIndex >= 0 && v.selectedIndex < n && v.onActivate != nil {
-			v.onActivate(v.selectedIndex, ctx)
-
-			return true
-		}
-
-		return false
-
-	default:
-		return false
-	}
 }
 
 // safeCount returns the count, clamped to non-negative.

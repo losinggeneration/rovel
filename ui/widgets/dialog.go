@@ -223,51 +223,11 @@ func (d *Dialog) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	}
 
 	ke, ok := e.(rovel.KeyEvent)
-	if !ok || len(d.buttons) == 0 {
+	if !ok {
 		return false
 	}
 
-	switch ke.Key {
-	case rovel.KeyLeft:
-		if d.focused > 0 {
-			d.focused--
-			ctx.Invalidate(d.rect)
-		}
-
-		return true
-	case rovel.KeyRight:
-		if d.focused < len(d.buttons)-1 {
-			d.focused++
-			ctx.Invalidate(d.rect)
-		}
-
-		return true
-	case rovel.KeyTab:
-		if ke.Mod == 0 {
-			d.focused = (d.focused + 1) % len(d.buttons)
-			ctx.Invalidate(d.rect)
-
-			return true
-		}
-	case rovel.KeyShiftTab:
-		d.focused = (d.focused - 1 + len(d.buttons)) % len(d.buttons)
-		ctx.Invalidate(d.rect)
-
-		return true
-	case rovel.KeyEnter:
-		d.pressButton(ctx)
-
-		return true
-	case rovel.KeyRune:
-		if ke.Rune == ' ' {
-			d.pressButton(ctx)
-
-			return true
-		}
-	default:
-	}
-
-	return false
+	return ui.HandleKey(d, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

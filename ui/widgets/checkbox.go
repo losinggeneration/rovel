@@ -142,17 +142,7 @@ func (c *Checkbox) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	if c.disabled {
-		return false
-	}
-
-	if ke.Key == rovel.KeyEnter || (ke.Key == rovel.KeyRune && ke.Rune == ' ') {
-		c.toggle(ctx)
-
-		return true
-	}
-
-	return false
+	return ui.HandleKey(c, ke, ctx)
 }
 
 // HandleAction handles semantic actions.

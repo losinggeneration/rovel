@@ -273,64 +273,7 @@ func (s *HStack) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		return true
 	}
 
-	focusables := s.collectFocusable()
-
-	switch ke.Key {
-	case event.KeyTab:
-		if focusedDescendant == nil {
-			if len(focusables) > 0 {
-				ctx.RequestFocus(focusables[0].ID())
-				ctx.Invalidate(s.Rect())
-
-				return true
-			}
-
-			return false
-		}
-
-		next, atBoundary := s.findNextFocusable(focusables, ctx.FocusedID)
-		if atBoundary {
-			return false
-		}
-
-		if next != nil {
-			ctx.RequestFocus(next.ID())
-			ctx.Invalidate(s.Rect())
-
-			return true
-		}
-
-		return false
-
-	case event.KeyShiftTab:
-		if focusedDescendant == nil {
-			if len(focusables) > 0 {
-				ctx.RequestFocus(focusables[len(focusables)-1].ID())
-				ctx.Invalidate(s.Rect())
-
-				return true
-			}
-
-			return false
-		}
-
-		prev, atBoundary := s.findPrevFocusable(focusables, ctx.FocusedID)
-		if atBoundary {
-			return false
-		}
-
-		if prev != nil {
-			ctx.RequestFocus(prev.ID())
-			ctx.Invalidate(s.Rect())
-
-			return true
-		}
-
-		return false
-	default:
-	}
-
-	return false
+	return ui.HandleKey(s, ke, ctx)
 }
 
 func (s *HStack) Focusable() bool {

@@ -793,3 +793,33 @@ func TestTextAreaResolvedWheelLines(t *testing.T) {
 		t.Fatalf("scroll=%d want 10", ta.ScrollY())
 	}
 }
+
+// Without a resolver the app only calls Handle, so editing keys must still
+// reach HandleAction through ui.HandleKey.
+func TestTextArea_RawKeys(t *testing.T) {
+	ta := NewTextArea()
+	ctx := mkTextAreaCtx(ta)
+	ta.SetText(ctx, "abc")
+
+	press := func(ke event.KeyEvent) { ta.Handle(ke, ctx) }
+
+	press(event.KeyEvent{Key: event.KeyLeft})
+	press(event.KeyEvent{Key: event.KeyBackspace})
+	if got := ta.Text(); got != "ac" {
+		t.Fatalf("after Left+Backspace: got %q, want %q", got, "ac")
+	}
+
+	press(event.KeyEvent{Key: event.KeyEnter})
+	if got := ta.Text(); got != "a\nc" {
+		t.Fatalf("after Enter: got %q, want %q", got, "a\nc")
+	}
+
+	press(event.KeyEvent{Key: event.KeyRune, Rune: 'a', Mod: event.ModCtrl})
+	if got := ta.Text(); got != "a\nc" {
+		t.Fatalf("Ctrl+A inserted text: got %q", got)
+	}
+
+	if !ta.hasSelection() {
+		t.Fatal("Ctrl+A: want select-all")
+	}
+}
