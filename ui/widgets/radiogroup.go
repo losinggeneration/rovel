@@ -30,7 +30,7 @@ type RadioGroup struct {
 	rect     rovel.Rect
 	items    []string
 	selected int
-	focused  int // which item has internal focus (for arrow key nav)
+	listCursor
 	disabled bool
 	onChange func(index int, ctx *rovel.Ctx)
 
@@ -58,7 +58,7 @@ func NewRadioGroupOpts(opts RadioGroupOpts) *RadioGroup {
 		id:         id,
 		items:      opts.Items,
 		selected:   sel,
-		focused:    max(sel, 0),
+		listCursor: listCursor{focused: max(sel, 0)},
 		disabled:   opts.Disabled,
 		onChange:   opts.OnChange,
 		stNormal:   opts.StyleNormal,
@@ -176,24 +176,15 @@ func (r *RadioGroup) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
 		r.selectFocused(ctx)
 
 		return true
-	case ui.ActionMoveUp:
-		if r.focused > 0 {
-			r.focused--
-			ctx.Invalidate(r.rect)
-		}
-
-		return true
-	case ui.ActionMoveDown:
-		if r.focused < len(r.items)-1 {
-			r.focused++
-			ctx.Invalidate(r.rect)
-		}
-
-		return true
 	default:
 	}
 
-	return false
+	changed, handled := r.navigate(act, len(r.items), r.rect.H)
+	if changed {
+		ctx.Invalidate(r.rect)
+	}
+
+	return handled
 }
 
 func (r *RadioGroup) selectFocused(ctx *rovel.Ctx) {

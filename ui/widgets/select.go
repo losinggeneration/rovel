@@ -207,21 +207,16 @@ type selectList struct {
 	id       rovel.ID
 	rect     rovel.Rect
 	items    []string
-	focused  int
 	onSelect func(int, *rovel.Ctx)
+	listCursor
 }
 
 func newSelectList(items []string, initial int, onSelect func(int, *rovel.Ctx)) *selectList {
-	focused := initial
-	if focused < 0 {
-		focused = 0
-	}
-
 	return &selectList{
-		id:       rovel.NewID(),
-		items:    items,
-		focused:  focused,
-		onSelect: onSelect,
+		id:         rovel.NewID(),
+		items:      items,
+		listCursor: listCursor{focused: max(initial, 0)},
+		onSelect:   onSelect,
 	}
 }
 
@@ -323,22 +318,13 @@ func (l *selectList) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
 		}
 
 		return true
-	case ui.ActionMoveUp:
-		if l.focused > 0 {
-			l.focused--
-			ctx.Invalidate(l.rect)
-		}
-
-		return true
-	case ui.ActionMoveDown:
-		if l.focused < len(l.items)-1 {
-			l.focused++
-			ctx.Invalidate(l.rect)
-		}
-
-		return true
 	default:
 	}
 
-	return false
+	changed, handled := l.navigate(act, len(l.items), l.rect.H)
+	if changed {
+		ctx.Invalidate(l.rect)
+	}
+
+	return handled
 }
