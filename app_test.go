@@ -1475,3 +1475,16 @@ func containsErr(errs []error, target error) bool {
 
 	return false
 }
+
+func TestTerminalReplyBypassesFocusedInputDispatch(t *testing.T) {
+	var got event.TerminalReplyEvent
+	app, err := New(AppOpts{OnTerminalReply: func(reply event.TerminalReplyEvent) { got = reply }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := event.TerminalReplyEvent{Sequence: "\x1b]11;rgb:00/11/22\x1b\\"}
+	app.handleEvent(want)
+	if got != want {
+		t.Fatalf("reply = %#v, want %#v", got, want)
+	}
+}

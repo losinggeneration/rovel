@@ -3,6 +3,7 @@ package rovel
 import (
 	"github.com/losinggeneration/rovel/action"
 	"github.com/losinggeneration/rovel/backend"
+	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
 )
@@ -244,6 +245,10 @@ type InputOpts struct {
 
 // AppOpts holds application options.
 type AppOpts struct {
+	// OnTerminalReply receives capability and color replies on the app loop,
+	// independently of focus or modal overlays.
+	OnTerminalReply func(event.TerminalReplyEvent)
+
 	Theme      Theme
 	Backend    backend.Backend   // Optional: custom backend, nil uses default backend/ansi
 	Capability *style.Capability // nil => auto-detect from env

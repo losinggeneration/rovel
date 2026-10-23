@@ -1000,6 +1000,10 @@ func (a *App) handleEvent(e Event) {
 		a.handlePasteEvent(evt)
 	case ClipboardResponseEvent:
 		a.handleClipboardResponseEvent(evt)
+	case event.TerminalReplyEvent:
+		if a.opts.OnTerminalReply != nil {
+			a.opts.OnTerminalReply(evt)
+		}
 	}
 }
 

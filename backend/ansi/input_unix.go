@@ -4,6 +4,7 @@ package ansi
 
 import (
 	"encoding/base64"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -41,8 +42,10 @@ type InputDecoder struct {
 	csiBuf [32]byte // Sized for SGR mouse params like <64;200;100M (~14 bytes)
 	csiN   int
 
-	pasteBuf []byte
-	oscBuf   []byte
+	pasteBuf        []byte
+	oscBuf          []byte
+	controlPrefix   byte
+	controlOverflow bool
 }
 
 type decodeState uint8
@@ -56,6 +59,9 @@ const (
 	statePaste
 	stateOSC
 	stateOSCEsc // saw ESC inside OSC, waiting for '\' to confirm ST
+	// stateStringIntro saw ESC P or ESC _. Those bytes are also Alt+Shift+P and
+	// Alt+_, so the next byte decides whether a reply string follows.
+	stateStringIntro
 )
 
 // Reset resets the decoder to ground state.
@@ -85,6 +91,8 @@ func (d *InputDecoder) PushByte(
 		return d.pushOSC(dst, b)
 	case stateOSCEsc:
 		return d.pushOSCEsc(dst, b)
+	case stateStringIntro:
+		return d.pushStringIntro(dst, b)
 	default:
 		return dst
 	}
@@ -96,10 +104,15 @@ func (d *InputDecoder) PushByte(
 func (d *InputDecoder) FlushPending(
 	dst []event.Event,
 ) []event.Event {
-	if d.state == stateEsc {
+	switch d.state {
+	case stateEsc:
 		d.state = stateGround
 
 		return append(dst, event.KeyEvent{Key: event.KeyEsc})
+	case stateStringIntro:
+		d.state = stateGround
+
+		return append(dst, d.altPrefixKey())
 	}
 
 	return dst
@@ -110,6 +123,9 @@ func (d *InputDecoder) Finalize(dst []event.Event) []event.Event {
 	switch d.state {
 	case stateEsc:
 		dst = append(dst, event.KeyEvent{Key: event.KeyEsc})
+
+	case stateStringIntro:
+		dst = append(dst, d.altPrefixKey())
 
 	case stateSS3:
 		dst = append(
@@ -396,6 +412,14 @@ func (d *InputDecoder) handleEsc(
 	case ']':
 		d.state = stateOSC
 		d.oscBuf = d.oscBuf[:0]
+		d.controlPrefix = b
+		d.controlOverflow = false
+
+		return dst
+
+	case '_', 'P':
+		d.state = stateStringIntro
+		d.controlPrefix = b
 
 		return dst
 
@@ -741,6 +765,14 @@ func (d *InputDecoder) pushCSI(
 
 	// Final byte: 0x40..0x7E
 	if b >= 0x40 && b <= 0x7E {
+		params := string(d.csiBuf[:d.csiN])
+		if (b == 'n' && (params == "?997;1" || params == "?997;2")) ||
+			(b == 'c' && deviceAttributes.MatchString(params)) {
+			d.state = stateGround
+			d.csiN = 0
+			return append(dst, event.TerminalReplyEvent{Sequence: "\x1b[" + params + string(b)})
+		}
+
 		// Check for SGR mouse: CSI < Pb;Px;Py M/m
 		if (b == 'M' || b == 'm') && d.csiN > 0 && d.csiBuf[0] == '<' {
 			if me, ok := d.parseSGRMouse(b); ok {
@@ -801,7 +833,6 @@ func (d *InputDecoder) pushCSI(
 			} else if b == 'u' {
 				if ke, ok := dispatchCSIUEvent(p0, mod); ok {
 					// Keep the primary identity and the produced character separately.
-					params := string(d.csiBuf[:d.csiN])
 					primary, _, _ := strings.Cut(params, ";")
 					_, alternate, found := strings.Cut(primary, ":")
 					if found {
@@ -943,21 +974,22 @@ func (d *InputDecoder) parseSGRMouse(final byte) (event.MouseEvent, bool) {
 // Terminators: BEL (0x07) or ESC \ (ST).
 func (d *InputDecoder) pushOSC(dst []event.Event, b byte) []event.Event {
 	switch b {
-	case 0x07: // BEL — immediate terminator
-		dst = d.finishOSC(dst)
-
-		return dst
+	case 0x07:
+		if d.controlPrefix == ']' {
+			return d.finishOSC(dst)
+		}
 	case 0x1b: // Possible start of ESC \ (ST)
 		d.state = stateOSCEsc
 
 		return dst
 	}
 
-	d.oscBuf = append(d.oscBuf, b)
-	if len(d.oscBuf) > maxOSCBytes {
-		// Overflow: discard and return to ground.
-		d.oscBuf = d.oscBuf[:0]
-		d.state = stateGround
+	if !d.controlOverflow {
+		d.oscBuf = append(d.oscBuf, b)
+		if len(d.oscBuf) > maxOSCBytes {
+			d.oscBuf = d.oscBuf[:0]
+			d.controlOverflow = true
+		}
 	}
 
 	return dst
@@ -965,7 +997,7 @@ func (d *InputDecoder) pushOSC(dst []event.Event, b byte) []event.Event {
 
 // pushOSCEsc handles the byte after ESC inside an OSC sequence.
 // If it's '\', the OSC is terminated (ST = ESC \).
-// Otherwise, the ESC was not a terminator — append it and the current byte.
+// Otherwise the string is abandoned and ESC b is decoded as a new sequence.
 func (d *InputDecoder) pushOSCEsc(dst []event.Event, b byte) []event.Event {
 	if b == '\\' {
 		// ESC \ = ST — terminate OSC
@@ -973,16 +1005,36 @@ func (d *InputDecoder) pushOSCEsc(dst []event.Event, b byte) []event.Event {
 
 		return dst
 	}
-	// Not ST — the ESC was part of the payload (unusual but possible).
-	d.oscBuf = append(d.oscBuf, 0x1b, b)
+	// Not ST: like a VT parser, the ESC cancels the string and starts a new
+	// escape sequence, so keys after a lost terminator still get through.
+	d.oscBuf = d.oscBuf[:0]
+	d.controlOverflow = false
+	d.state = stateEsc
 
-	d.state = stateOSC
-	if len(d.oscBuf) > maxOSCBytes {
-		d.oscBuf = d.oscBuf[:0]
-		d.state = stateGround
+	return d.handleEsc(dst, b)
+}
+
+// pushStringIntro handles the byte after ESC P or ESC _. Only the reply
+// prefixes rovel asks for (DCS >| XTVERSION, APC G kitty graphics) start a
+// string; anything else was an Alt key, and b is replayed as ordinary input.
+func (d *InputDecoder) pushStringIntro(dst []event.Event, b byte) []event.Event {
+	if (d.controlPrefix == 'P' && b == '>') || (d.controlPrefix == '_' && b == 'G') {
+		d.state = stateOSC
+		d.oscBuf = append(d.oscBuf[:0], b)
+		d.controlOverflow = false
+
+		return dst
 	}
 
-	return dst
+	d.state = stateGround
+	dst = append(dst, d.altPrefixKey())
+
+	return d.PushByte(dst, b)
+}
+
+// altPrefixKey is the Alt key ESC P or ESC _ stands for when no string follows.
+func (d *InputDecoder) altPrefixKey() event.KeyEvent {
+	return event.KeyEvent{Key: event.KeyRune, Rune: rune(d.controlPrefix), Mod: event.ModAlt}
 }
 
 // finishOSC parses a completed OSC payload and emits events.
@@ -990,6 +1042,17 @@ func (d *InputDecoder) finishOSC(dst []event.Event) []event.Event {
 	payload := string(d.oscBuf)
 	d.oscBuf = d.oscBuf[:0]
 	d.state = stateGround
+	if d.controlOverflow {
+		d.controlOverflow = false
+		return dst
+	}
+	if d.controlPrefix != ']' {
+		if (d.controlPrefix == '_' && strings.HasPrefix(payload, "G")) ||
+			(d.controlPrefix == 'P' && strings.HasPrefix(payload, ">|")) {
+			return append(dst, event.TerminalReplyEvent{Sequence: "\x1b" + string(d.controlPrefix) + payload + "\x1b\\"})
+		}
+		return dst
+	}
 
 	// OSC 52 clipboard response: "52;c;<base64-data>"
 	if after, ok := strings.CutPrefix(payload, "52;"); ok {
@@ -1004,7 +1067,15 @@ func (d *InputDecoder) finishOSC(dst []event.Event) []event.Event {
 			// Invalid base64: silently discard
 		}
 	}
-	// Other OSC sequences: silently discard (we don't use them yet)
+	command, data, _ := strings.Cut(payload, ";")
+	switch command {
+	case "10", "11", "4":
+		dst = append(dst, event.TerminalReplyEvent{Sequence: "\x1b]" + payload + "\x1b\\"})
+	case "7501":
+		if strings.HasPrefix(data, "?") {
+			dst = append(dst, event.TerminalReplyEvent{Sequence: "\x1b]" + payload + "\x1b\\"})
+		}
+	}
 
 	return dst
 }
@@ -1167,3 +1238,6 @@ func utf8StartLen(b byte) int {
 		return 0
 	}
 }
+
+// deviceAttributes matches a primary DA reply's parameters: CSI ? Ps ; ... c.
+var deviceAttributes = regexp.MustCompile(`^\?\d+(;\d+)*$`)

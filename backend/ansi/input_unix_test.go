@@ -4,6 +4,8 @@ package ansi
 
 import (
 	"encoding/base64"
+	"fmt"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -1783,13 +1785,74 @@ func TestOSC52_Overflow(t *testing.T) {
 	}
 
 	evs := pushAll(d, big)
-	// Should have discarded and returned to ground
-	if d.state != stateGround {
-		t.Fatalf("state = %d, want stateGround after overflow", d.state)
+	if len(evs) != 0 {
+		t.Fatalf("overflow leaked into input: %#v", evs)
 	}
-	// The 'A' bytes after overflow should have been processed as ground input
-	if len(evs) == 0 {
-		t.Fatal("expected some events from overflow bytes processed in ground state")
+	evs = append(evs, pushAll(d, []byte("discarded tail\x07z"))...)
+	if len(evs) != 1 || ke(t, evs[0], 0).Rune != 'z' {
+		t.Fatalf("overflow recovery = %#v, want only the key after the terminator", evs)
+	}
+}
+
+func TestStringIntroAndAbortKeepKeys(t *testing.T) {
+	alt := func(r rune) event.Event { return event.KeyEvent{Key: event.KeyRune, Rune: r, Mod: event.ModAlt} }
+	key := func(r rune) event.Event { return event.KeyEvent{Key: event.KeyRune, Rune: r} }
+	for _, tc := range []struct {
+		name, in string
+		want     []event.Event
+	}{
+		{"alt+shift+P", "\x1bPhi", []event.Event{alt('P'), key('h'), key('i')}},
+		{"alt+_", "\x1b_hi", []event.Event{alt('_'), key('h'), key('i')}},
+		{"alt+P at boundary", "\x1bP", []event.Event{alt('P')}},
+		{"ESC aborts OSC", "\x1b]11;rgb:\x1b[Az", []event.Event{event.KeyEvent{Key: event.KeyUp}, key('z')}},
+		{"ESC aborts DCS", "\x1bP>|x\x1bjz", []event.Event{alt('j'), key('z')}},
+		{"ESC aborts OSC 52", "\x1b]52;c;QU\x1bJCz", []event.Event{alt('J'), key('C'), key('z')}},
+	} {
+		d := &InputDecoder{}
+		got := d.FlushPending(pushAll(d, []byte(tc.in)))
+		if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTerminalRepliesStayWholeAcrossInputBoundaries(t *testing.T) {
+	for _, sequence := range []string{
+		"\x1b]10;rgb:ffff/0000/aaaa\x07",
+		"\x1b]11;#123456\x1b\\",
+		"\x1b]4;15;rgb:ff/ee/dd\x07",
+		"\x1b]7501;?;version=1\x1b\\",
+		"\x1b[?997;2n",
+		"\x1b[?1;2c",
+		"\x1b_Gi=1;OK\x1b\\",
+		"\x1bP>|Herdr(1.0)\x1b\\",
+	} {
+		for split := range len(sequence) + 1 {
+			d := &InputDecoder{}
+			evs := pushAll(d, []byte("a"+sequence[:split]))
+			// A boundary right after ESC, or after ESC P / ESC _, resolves
+			// as a key press, so those splits only survive without a flush.
+			introOnly := split == 1 || split == 2 && (sequence[1] == 'P' || sequence[1] == '_')
+			if !introOnly {
+				evs = d.FlushPending(evs)
+			}
+			evs = append(evs, pushAll(d, []byte(sequence[split:]+"b"))...)
+			evs = d.Finalize(evs)
+			if len(evs) != 3 {
+				t.Fatalf("sequence %q split %d: got %#v, want key, reply, key", sequence, split, evs)
+			}
+			reply, ok := evs[1].(event.TerminalReplyEvent)
+			want := strings.TrimSuffix(sequence, "\x07")
+			if strings.HasSuffix(sequence, "\x07") {
+				want += "\x1b\\"
+			}
+			if !ok || reply.Sequence != want {
+				t.Fatalf("sequence %q split %d: got %#v", sequence, split, evs[1])
+			}
+			if ke(t, evs[0], 0).Rune != 'a' || ke(t, evs[2], 2).Rune != 'b' {
+				t.Fatalf("sequence %q split %d: lost surrounding keys: %#v", sequence, split, evs)
+			}
+		}
 	}
 }
 

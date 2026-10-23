@@ -1,6 +1,12 @@
 package rovel
 
-import "github.com/losinggeneration/rovel/backend"
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/losinggeneration/rovel/backend"
+)
 
 type runtimeHost interface {
 	Enable() (Size, error)
@@ -113,4 +119,27 @@ func (h *appHost) Suspend() error {
 	}
 
 	return sc.Suspend()
+}
+
+// ErrTerminalTransportUnavailable means the backend has no ANSI byte transport.
+var ErrTerminalTransportUnavailable = errors.New("terminal transport unavailable")
+
+// WriteTerminal writes and flushes a control sequence to the actual backend,
+// including the default /dev/tty backend. Call on the app loop or between Enable and Run.
+func (a *App) WriteTerminal(sequence string) error {
+	transport, ok := a.opts.Backend.(backend.ANSITransport)
+	if !ok {
+		return ErrTerminalTransportUnavailable
+	}
+	n, err := io.WriteString(transport, sequence)
+	if err != nil {
+		return fmt.Errorf("write terminal control: %w", err)
+	}
+	if n != len(sequence) {
+		return fmt.Errorf("write terminal control: %w", io.ErrShortWrite)
+	}
+	if err := transport.Flush(); err != nil {
+		return fmt.Errorf("flush terminal control: %w", err)
+	}
+	return nil
 }
