@@ -277,3 +277,12 @@ func TestNotifyCountChangedScrollSelectionIntoView(t *testing.T) {
 		t.Error("Expected invalidation when count changed and selection was clamped")
 	}
 }
+
+func TestVirtualListResolvedWheelLines(t *testing.T) {
+	v := NewVirtualList(VirtualListOpts{RowHeight: 1, Count: func() int { return 100 }, RenderRow: mockRenderRow("row")})
+	v.Layout(geom.Rect{W: 10, H: 5})
+	v.Handle(rovel.MouseEvent{Button: rovel.MouseButtonWheelDown, WheelDelta: 2, WheelLines: 10}, nil)
+	if v.scrollItem != 10 {
+		t.Fatalf("scroll=%d want 10", v.scrollItem)
+	}
+}

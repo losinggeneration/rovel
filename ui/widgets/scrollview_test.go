@@ -389,3 +389,16 @@ func TestScrollViewScrollsWithCtxLackingInvalidate(t *testing.T) {
 
 	s.ScrollTo(&rovel.Ctx{}, 2)
 }
+
+func TestScrollViewResolvedWheelLinesReplaceLegacyMultiplier(t *testing.T) {
+	s := NewScrollView(ScrollViewOpts{Child: &mockView{id: rovel.NewID(), minSize: geom.Size{W: 10, H: 100}}, Scrollbar: ScrollbarHidden})
+	s.Layout(geom.Rect{W: 10, H: 5})
+	s.Handle(rovel.MouseEvent{Button: rovel.MouseButtonWheelDown, Action: event.MousePress, WheelDelta: 2, WheelLines: 10}, nil)
+	if s.ScrollPos() != 10 {
+		t.Fatalf("resolved wheel scrolled %d", s.ScrollPos())
+	}
+	s.Handle(rovel.MouseEvent{Button: rovel.MouseButtonWheelDown, Action: event.MousePress, WheelDelta: 2}, nil)
+	if s.ScrollPos() != 16 {
+		t.Fatalf("legacy wheel scrolled %d", s.ScrollPos())
+	}
+}

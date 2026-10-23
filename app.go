@@ -39,6 +39,7 @@
 package rovel
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -54,6 +55,7 @@ import (
 
 // App represents a TUI application.
 type App struct {
+	wheel        wheelScroll
 	opts         AppOpts
 	host         runtimeHost
 	size         geom.Size // render region size (may be <= terminalSize)
@@ -175,6 +177,9 @@ func New(opts AppOpts) (*App, error) {
 		errs:        errbuf.New(50),
 	}
 
+	if opts.WheelScrollLines != nil {
+		app.SetWheelScrollLines(*opts.WheelScrollLines)
+	}
 	return app, nil
 }
 
@@ -956,7 +961,7 @@ func (a *App) compactEventBatch(batch []Event) []Event {
 				out = append(out, latest)
 
 				continue
-			case isWheelMouseEvent(me):
+			case isWheelMouseEvent(me) && a.opts.WheelScrollLines == nil:
 				net := signedWheelDelta(me)
 				latest := me
 				i++
@@ -1217,13 +1222,24 @@ func (a *App) dispatchAction(act action.Action, ctx *Ctx) bool {
 }
 
 // handleMouseEvent dispatches a mouse event via hit-testing the view tree.
-// Overlays are tested first (top to bottom); a modal overlay blocks the main tree.
+// Overlays are tested first (top to bottom); a modal overlay blocks the main tree
+// except for unhandled wheel events, which fall through to the root.
 // The deepest hit-tested view receives the event directly (flat dispatch).
 // A press implicitly grabs the hit-tested target: until release, drag and
 // release events route to that target without re-hit-testing.
 func (a *App) handleMouseEvent(e MouseEvent) {
 	if a.root == nil {
 		return
+	}
+
+	if isWheelMouseEvent(e) && a.opts.WheelScrollLines != nil {
+		lines := a.wheel.next(e.Button, time.Now())
+		if e.Mod&event.ModAlt != 0 {
+			lines *= 5
+		}
+		count := max(1, e.WheelDelta)
+		// Keep synthetic or backend-supplied counts from overflowing a scroll offset.
+		e.WheelLines = min(count, math.MaxInt/lines) * lines
 	}
 
 	// Enrich the event with drag/click state.
@@ -1256,10 +1272,10 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 	// Check overlays first
 	if target, blocked := a.overlays.overlayHitTest(e.X, e.Y); target != nil {
 		a.tryGrab(e, target)
-		target.Handle(e, ctx)
-
-		return
-	} else if blocked {
+		if target.Handle(e, ctx) || !isWheelMouseEvent(e) {
+			return
+		}
+	} else if blocked && !isWheelMouseEvent(e) {
 		return // modal overlay blocked
 	}
 

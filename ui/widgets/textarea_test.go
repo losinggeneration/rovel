@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/losinggeneration/rovel"
@@ -778,5 +779,17 @@ func TestTextAreaPaint_DrawerAdapterSelectionStyle(t *testing.T) {
 
 	if got := buf.At(1, 0).R; got != 'b' {
 		t.Fatalf("cell (1,0) = %q, want %q", got, 'b')
+	}
+}
+
+func TestTextAreaResolvedWheelLines(t *testing.T) {
+	ta := NewTextArea()
+	ctx := mkTextAreaCtx(ta)
+	ta.SetText(ctx, strings.Repeat("row\n", 100))
+	ta.Layout(geom.Rect{W: 10, H: 5})
+	ta.SetScrollY(ctx, 0)
+	ta.Handle(rovel.MouseEvent{Button: rovel.MouseButtonWheelDown, WheelDelta: 2, WheelLines: 10}, ctx)
+	if ta.ScrollY() != 10 {
+		t.Fatalf("scroll=%d want 10", ta.ScrollY())
 	}
 }

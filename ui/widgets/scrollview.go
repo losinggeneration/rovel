@@ -196,10 +196,7 @@ func (s *ScrollView) MouseOpaque() {}
 
 func (s *ScrollView) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	if me, ok := e.(rovel.MouseEvent); ok {
-		wheelLines := 3
-		if me.WheelDelta > 0 {
-			wheelLines *= me.WheelDelta
-		}
+		wheelLines := me.ScrollLines()
 
 		switch me.Button {
 		case rovel.MouseButtonWheelUp:

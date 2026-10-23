@@ -355,10 +355,7 @@ func (ta *TextArea) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 func (ta *TextArea) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	// Mouse handling: press, drag, double-click, wheel
 	if me, ok := e.(rovel.MouseEvent); ok {
-		wheelLines := 3
-		if me.WheelDelta > 0 {
-			wheelLines *= me.WheelDelta
-		}
+		wheelLines := me.ScrollLines()
 
 		switch {
 		case me.Button == rovel.MouseButtonWheelUp:

@@ -151,10 +151,7 @@ func (v *VirtualList) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 func (v *VirtualList) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 	// Mouse click selects the item at the clicked row
 	if me, ok := e.(rovel.MouseEvent); ok {
-		wheelItems := 3
-		if me.WheelDelta > 0 {
-			wheelItems *= me.WheelDelta
-		}
+		wheelItems := me.ScrollLines()
 
 		if me.Button == rovel.MouseButtonLeft && me.Action == rovel.MousePress {
 			if ctx != nil {

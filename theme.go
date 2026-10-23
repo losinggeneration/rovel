@@ -245,6 +245,10 @@ type InputOpts struct {
 
 // AppOpts holds application options.
 type AppOpts struct {
+	// WheelScrollLines configures lines per notch. Nil retains the widget's
+	// legacy step; zero enables automatic acceleration. Alt multiplies by five.
+	WheelScrollLines *int
+
 	// OnTerminalReply receives capability and color replies on the app loop,
 	// independently of focus or modal overlays.
 	OnTerminalReply func(event.TerminalReplyEvent)

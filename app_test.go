@@ -1488,3 +1488,100 @@ func TestTerminalReplyBypassesFocusedInputDispatch(t *testing.T) {
 		t.Fatalf("reply = %#v, want %#v", got, want)
 	}
 }
+
+type wheelRoutingView struct {
+	*testView
+	events  []Event
+	consume bool
+}
+
+func (v *wheelRoutingView) Handle(e Event, ctx *Ctx) bool {
+	v.events = append(v.events, e)
+	return v.consume
+}
+
+func TestUnhandledOverlayWheelReachesRoot(t *testing.T) {
+	for _, mode := range []string{"ignored", "handled", "outside", "nonmodal", "click", "release"} {
+		t.Run(mode, func(t *testing.T) {
+			root := &wheelRoutingView{testView: newTestView(true), consume: true}
+			overlay := &wheelRoutingView{testView: newTestView(true), consume: mode == "handled"}
+			app, err := New(AppOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.size = geom.Size{W: 20, H: 8}
+			app.SetRoot(root)
+			root.Layout(geom.Rect{W: 20, H: 8})
+			app.ShowOverlay(OverlayOpts{Root: overlay, Modal: mode != "nonmodal", Place: testPlacement{rect: geom.Rect{W: 8, H: 3}}})
+			focused := app.focusedID
+			e := MouseEvent{Button: event.MouseButtonWheelUp, Action: event.MousePress, X: 1, Y: 1, WheelDelta: 2, Mod: event.ModAlt}
+			if mode == "outside" {
+				e.X = 15
+			}
+			if mode == "click" {
+				e.Button = event.MouseButtonLeft
+			}
+			if mode == "release" {
+				e.Action = event.MouseRelease
+			}
+			app.handleMouseEvent(e)
+			wantRoot := mode == "ignored" || mode == "outside" || mode == "nonmodal"
+			wantCount := 0
+			if wantRoot {
+				wantCount = 1
+			}
+			if got := len(root.events); got != wantCount {
+				t.Fatalf("root events=%v want delivery=%t", root.events, wantRoot)
+			}
+			if wantRoot && root.events[0] != e {
+				t.Fatalf("root event=%v want %v", root.events[0], e)
+			}
+			wantOverlay := mode != "outside"
+			wantCount = 0
+			if wantOverlay {
+				wantCount = 1
+			}
+			if len(overlay.events) != wantCount {
+				t.Fatalf("overlay events=%v", overlay.events)
+			}
+			if app.focusedID != focused {
+				t.Fatal("wheel changed overlay focus")
+			}
+			if isWheelMouseEvent(e) && app.mouse.grab != nil {
+				t.Fatal("wheel acquired mouse grab")
+			}
+		})
+	}
+}
+
+func TestWheelPolicyAppliedOnceBeforeOverlayFallback(t *testing.T) {
+	app, err := New(AppOpts{WheelScrollLines: new(3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &wheelRoutingView{testView: newTestView(true), consume: true}
+	overlay := &wheelRoutingView{testView: newTestView(true)}
+	app.SetRoot(root)
+	root.Layout(geom.Rect{W: 20, H: 10})
+	app.ShowOverlay(OverlayOpts{Root: overlay, Modal: true, Place: testPlacement{rect: geom.Rect{W: 10, H: 5}}})
+	e := MouseEvent{Button: MouseButtonWheelUp, Action: event.MousePress, X: 1, Y: 1, WheelDelta: 2, Mod: event.ModAlt}
+	app.handleMouseEvent(e)
+	if len(root.events) != 1 || len(overlay.events) != 1 {
+		t.Fatalf("root=%v overlay=%v", root.events, overlay.events)
+	}
+	for _, events := range [][]Event{root.events, overlay.events} {
+		if events[0].(MouseEvent).ScrollLines() != 30 {
+			t.Fatalf("event=%+v", events[0])
+		}
+	}
+	app.SetWheelScrollLines(2)
+	root.events = nil
+	app.handleMouseEvent(e)
+	if root.events[0].(MouseEvent).ScrollLines() != 20 {
+		t.Fatalf("reloaded=%+v", root.events[0])
+	}
+	batch := app.compactEventBatch([]Event{e, e})
+	if len(batch) != 2 {
+		t.Fatal("configured wheel events compacted before acceleration")
+	}
+}
