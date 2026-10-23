@@ -4,7 +4,6 @@ import (
 	"errors"
 	"math"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +27,8 @@ type Backend struct {
 	window   *gsdl.Window
 	renderer *gsdl.Renderer
 	font     *gttf.Font
+	boldFont *gttf.Font // nil when no bold file is beside font; SDL_ttf then synthesizes bold
+	glyphs   map[glyphKey]glyphTexture
 
 	renderMu sync.Mutex
 
@@ -107,6 +108,13 @@ func (b *Backend) Enable() (geom.Size, error) {
 	b.window = window
 	b.renderer = renderer
 	b.font = font
+	b.glyphs = map[glyphKey]glyphTexture{}
+
+	if path := cellsurface.BoldFontPath(fontPath); path != "" {
+		if bold, err := gttf.OpenFont(path, opts.FontSize); err == nil {
+			b.boldFont = bold
+		}
+	}
 
 	cellW, cellH := measureFontMetrics(font, opts.CellWidth, opts.CellHeight)
 
@@ -139,6 +147,17 @@ func (b *Backend) Restore() error {
 
 	b.renderMu.Lock()
 	defer b.renderMu.Unlock()
+
+	for _, g := range b.glyphs {
+		_ = g.tex.Destroy()
+	}
+
+	b.glyphs = nil
+
+	if b.boldFont != nil {
+		b.boldFont.Close()
+		b.boldFont = nil
+	}
 
 	if b.font != nil {
 		b.font.Close()
@@ -203,13 +222,11 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 
 	bg := opts.DefaultBG
 
-	err := b.renderer.SetDrawColor(bg.R, bg.G, bg.B, bg.A)
-	if err != nil {
+	if err := b.renderer.SetDrawColor(bg.R, bg.G, bg.B, bg.A); err != nil {
 		return err
 	}
 
-	err = b.renderer.Clear()
-	if err != nil {
+	if err := b.renderer.Clear(); err != nil {
 		return err
 	}
 
@@ -217,62 +234,27 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 	for y := range frame.H {
 		runs := cellsurface.ResolveGlyphRuns(frame, y, base, opts.DefaultFG, opts.DefaultBG)
 		for _, run := range runs {
-			dst := metrics.CellRect(run.X, y)
-			dst.W = cellRunWidth(run.Text, metrics.CellWidth)
+			// Draw each glyph in its own cell. Rendering a run as one string
+			// spaces glyphs by the font's advances, so bold and fallback
+			// glyphs push the rest of the run out of its cells.
+			x := run.X
+			for _, r := range run.Text {
+				span := max(1, render.RuneWidth(r))
+				cell := metrics.CellRect(x, y)
+				cell.W = span * metrics.CellWidth
+				x += span
 
-			if err := b.renderer.SetDrawColor(run.BG.R, run.BG.G, run.BG.B, run.BG.A); err != nil {
-				return err
-			}
-
-			if err := b.renderer.FillRect(&gsdl.Rect{
-				X: int32(dst.X),
-				Y: int32(dst.Y),
-				W: int32(dst.W),
-				H: int32(dst.H),
-			}); err != nil {
-				return err
-			}
-
-			if strings.TrimSpace(run.Text) == "" {
-				continue
-			}
-
-			b.font.SetStyle(ttfStyle(run.Attr))
-
-			if shouldRenderPerCell(run.Text) {
-				err := b.drawPerCellRun(run, metrics, y)
-				if err != nil {
+				if err := b.fillRect(cell, run.BG); err != nil {
 					return err
 				}
 
-				continue
-			}
+				if r == ' ' && run.Attr&style.AttrUnderline == 0 {
+					continue
+				}
 
-			surface, err := b.font.RenderUTF8Blended(run.Text, rgbaToSDL(run.FG))
-			if err != nil {
-				return err
-			}
-
-			w := surface.W
-			h := surface.H
-
-			texture, err := b.renderer.CreateTextureFromSurface(surface)
-			surface.Free()
-
-			if err != nil {
-				return err
-			}
-
-			copyErr := b.renderer.Copy(texture, nil, &gsdl.Rect{
-				X: int32(dst.X),
-				Y: int32(dst.Y),
-				W: w,
-				H: h,
-			})
-			_ = texture.Destroy()
-
-			if copyErr != nil {
-				return copyErr
+				if err := b.drawCell(r, cell, run); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -282,50 +264,87 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 	return nil
 }
 
-func (b *Backend) drawPerCellRun(run cellsurface.ResolvedGlyphRun, metrics cellsurface.Metrics, y int) error {
-	x := run.X
-	for _, r := range run.Text {
-		span := max(1, render.RuneWidth(r))
-		cellRect := metrics.CellRect(x, y)
-		cellRect.W = span * metrics.CellWidth
-
-		if drawBoxRune(b.renderer, r, cellRect, run.FG) {
-			x += span
-
-			continue
-		}
-
-		surface, err := b.font.RenderGlyphBlended(r, rgbaToSDL(run.FG))
-		if err != nil {
-			return err
-		}
-
-		texture, err := b.renderer.CreateTextureFromSurface(surface)
-		if err != nil {
-			surface.Free()
-
-			return err
-		}
-
-		dst := alignedGlyphRect(b.font, r, cellRect, surface.W, surface.H)
-		surface.Free()
-
-		copyErr := b.renderer.Copy(texture, nil, &gsdl.Rect{
-			X: int32(dst.X),
-			Y: int32(dst.Y),
-			W: int32(dst.W),
-			H: int32(dst.H),
-		})
-		_ = texture.Destroy()
-
-		if copyErr != nil {
-			return copyErr
-		}
-
-		x += span
+func (b *Backend) fillRect(r cellsurface.PixelRect, c style.RGBA) error {
+	if err := b.renderer.SetDrawColor(c.R, c.G, c.B, c.A); err != nil {
+		return err
 	}
 
-	return nil
+	return b.renderer.FillRect(&gsdl.Rect{X: int32(r.X), Y: int32(r.Y), W: int32(r.W), H: int32(r.H)})
+}
+
+func (b *Backend) drawCell(r rune, cell cellsurface.PixelRect, run cellsurface.ResolvedGlyphRun) error {
+	if shapes, ok := cellsurface.CellShapes(r, cell); ok {
+		for _, s := range shapes {
+			if err := b.fillRect(s.PixelRect, s.Color(run.FG, run.BG)); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	g, err := b.glyph(r, run.Attr, run.FG)
+	if err != nil {
+		return err
+	}
+
+	return b.renderer.Copy(g.tex, nil, &gsdl.Rect{
+		X: int32(cell.X + max(0, (cell.W-g.advance)/2)),
+		Y: int32(cell.Y + max(0, (cell.H-g.h)/2)),
+		W: int32(g.w),
+		H: int32(g.h),
+	})
+}
+
+type glyphKey struct {
+	r    rune
+	attr style.AttrMask
+	fg   style.RGBA
+}
+
+type glyphTexture struct {
+	tex           *gsdl.Texture
+	w, h, advance int
+}
+
+// glyph returns the cached texture for r. The surface comes from SDL_ttf
+// rendering r as one-rune text, so it already includes the left bearing and
+// only needs centering by advance.
+//
+// ponytail: unbounded cache, one texture per rune/style/color seen. Add LRU
+// eviction if long sessions with many colors bloat VRAM.
+func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
+	key := glyphKey{r: r, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}
+	if g, ok := b.glyphs[key]; ok {
+		return g, nil
+	}
+
+	font, flags := b.font, ttfStyle(key.attr)
+	if key.attr&style.AttrBold != 0 && b.boldFont != nil {
+		font, flags = b.boldFont, flags&^gttf.STYLE_BOLD
+	}
+
+	font.SetStyle(flags)
+
+	surface, err := font.RenderGlyphBlended(r, rgbaToSDL(fg))
+	if err != nil {
+		return glyphTexture{}, err
+	}
+	defer surface.Free()
+
+	tex, err := b.renderer.CreateTextureFromSurface(surface)
+	if err != nil {
+		return glyphTexture{}, err
+	}
+
+	g := glyphTexture{tex: tex, w: int(surface.W), h: int(surface.H), advance: int(surface.W)}
+	if gm, err := font.GlyphMetrics(r); err == nil {
+		g.advance = gm.Advance
+	}
+
+	b.glyphs[key] = g
+
+	return g, nil
 }
 
 func (b *Backend) pollEvents() {
@@ -590,102 +609,6 @@ func rgbaToSDL(c style.RGBA) gsdl.Color {
 	return gsdl.Color{R: c.R, G: c.G, B: c.B, A: c.A}
 }
 
-func alignedGlyphRect(font *gttf.Font, r rune, cellRect cellsurface.PixelRect, glyphW, glyphH int32) cellsurface.PixelRect {
-	dst := cellRect
-	dst.W = int(glyphW)
-	dst.H = int(glyphH)
-	dst.X += max(0, (cellRect.W-int(glyphW))/2)
-	dst.Y += max(0, (cellRect.H-int(glyphH))/2)
-
-	if gm, err := font.GlyphMetrics(r); err == nil {
-		advancePad := max(0, (cellRect.W-gm.Advance)/2)
-		dst.X = cellRect.X + advancePad + gm.MinX
-	}
-
-	return dst
-}
-
-func drawBoxRune(renderer *gsdl.Renderer, r rune, cellRect cellsurface.PixelRect, fg style.RGBA) bool {
-	if !isBoxDrawingRune(r) {
-		return false
-	}
-
-	if err := renderer.SetDrawColor(fg.R, fg.G, fg.B, fg.A); err != nil {
-		return false
-	}
-
-	cx := cellRect.X + cellRect.W/2
-	cy := cellRect.Y + cellRect.H/2
-	thickness := max(1, min(cellRect.W, cellRect.H)/8)
-	left := cellRect.X
-	right := cellRect.X + cellRect.W
-	top := cellRect.Y
-	bottom := cellRect.Y + cellRect.H
-
-	vTop := func() error {
-		return fillSDLRect(renderer, cx-thickness/2, top, thickness, max(1, cy-top+thickness/2))
-	}
-	vBottom := func() error {
-		return fillSDLRect(renderer, cx-thickness/2, cy-thickness/2, thickness, max(1, bottom-(cy-thickness/2)))
-	}
-	hLeft := func() error {
-		return fillSDLRect(renderer, left, cy-thickness/2, max(1, cx-left+thickness/2), thickness)
-	}
-	hRight := func() error {
-		return fillSDLRect(renderer, cx-thickness/2, cy-thickness/2, max(1, right-(cx-thickness/2)), thickness)
-	}
-
-	var err error
-
-	switch r {
-	case '│':
-		err = joinErr(vTop(), vBottom())
-	case '─':
-		err = joinErr(hLeft(), hRight())
-	case '┌', '╭':
-		err = joinErr(vBottom(), hRight())
-	case '┐', '╮':
-		err = joinErr(vBottom(), hLeft())
-	case '└', '╰':
-		err = joinErr(vTop(), hRight())
-	case '┘', '╯':
-		err = joinErr(vTop(), hLeft())
-	case '├':
-		err = joinErr(vTop(), vBottom(), hRight())
-	case '┤':
-		err = joinErr(vTop(), vBottom(), hLeft())
-	case '┬':
-		err = joinErr(hLeft(), hRight(), vBottom())
-	case '┴':
-		err = joinErr(hLeft(), hRight(), vTop())
-	case '┼':
-		err = joinErr(hLeft(), hRight(), vTop(), vBottom())
-	default:
-		return false
-	}
-
-	return err == nil
-}
-
-func fillSDLRect(renderer *gsdl.Renderer, x, y, w, h int) error {
-	return renderer.FillRect(&gsdl.Rect{
-		X: int32(x),
-		Y: int32(y),
-		W: int32(max(1, w)),
-		H: int32(max(1, h)),
-	})
-}
-
-func joinErr(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 func ttfStyle(attr style.AttrMask) gttf.Style {
 	s := gttf.STYLE_NORMAL
 	if attr&style.AttrBold != 0 {
@@ -701,49 +624,6 @@ func ttfStyle(attr style.AttrMask) gttf.Style {
 	}
 
 	return s
-}
-
-func cellRunWidth(text string, cellWidth int) int {
-	w := 0
-	for _, r := range text {
-		w += render.RuneWidth(r)
-	}
-
-	return w * cellWidth
-}
-
-func shouldRenderPerCell(text string) bool {
-	for _, r := range text {
-		if isCellAlignedRune(r) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func isCellAlignedRune(r rune) bool {
-	return isBoxDrawingRune(r) || isBlockRune(r)
-}
-
-func isBoxDrawingRune(r rune) bool {
-	switch {
-	case r >= 0x2500 && r <= 0x257F:
-		return true
-	default:
-		return false
-	}
-}
-
-func isBlockRune(r rune) bool {
-	switch {
-	case r >= 0x2580 && r <= 0x259F:
-		return true
-	case r >= 0x25A0 && r <= 0x25FF:
-		return true
-	default:
-		return false
-	}
 }
 
 func discoverFontPath(explicit string) (string, error) {
