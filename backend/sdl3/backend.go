@@ -31,28 +31,46 @@ const (
 
 var ErrNoMonospaceFont = errors.New("tui/backend/sdl3: no usable monospace font found; set Options.FontPath")
 
-// loadLibrariesOnce loads the SDL3 and SDL3_ttf shared libraries exactly once
-// per process via the bundled binaries in github.com/Zyko0/go-sdl3/bin. The
-// Zyko0 binding resolves every SDL3 entry point through the library handle
-// returned by these loads; if either library is not loaded before sdl.Init /
-// ttf.Init is called, the binding's function pointers are nil and the call
-// segfaults.
+// The binding resolves every SDL3 entry point through these handles, so Enable
+// has to load them before sdl.Init / ttf.Init or the calls segfault.
 //
-// Libraries are loaded once for the process lifetime (mirroring the cgo
-// SDL2 backend, where libSDL2 stays linked in for the lifetime of the
-// binary). sdl.Init / sdl.Quit still cycle the SDL3 subsystem refcount on
-// every Enable / Restore, so multiple enable/restore cycles work normally.
-var loadLibrariesOnce sync.Once
+// Each Load extracts its library into a temp dir and only Unload removes it. On
+// tmpfs a leftover dir is ~3.6MB of RAM until reboot, so Restore unloads them.
+var (
+	libMu  sync.Mutex
+	sdlLib interface{ Unload() }
+	ttfLib interface{ Unload() }
+)
 
 func loadLibraries() {
-	loadLibrariesOnce.Do(func() {
-		// binsdl.Load() and binttf.Load() each panic via log.Fatal if the
-		// bundle cannot be extracted or the dlsym fails. That is the
-		// upstream contract: there is no recoverable failure path on a
-		// supported platform.
-		_ = binsdl.Load()
-		_ = binttf.Load()
-	})
+	libMu.Lock()
+	defer libMu.Unlock()
+
+	if sdlLib != nil {
+		return
+	}
+
+	// Both exit via log.Fatal if they can't extract the bundle or dlsym fails,
+	// so there's no error to return.
+	sdlLib = binsdl.Load()
+	ttfLib = binttf.Load()
+}
+
+// Restore can run twice, and calling into an unloaded library segfaults.
+func unloadLibraries() {
+	libMu.Lock()
+	defer libMu.Unlock()
+
+	if sdlLib == nil {
+		return
+	}
+
+	ttf.Quit()
+	sdl.Quit()
+	ttfLib.Unload()
+	sdlLib.Unload()
+
+	sdlLib, ttfLib = nil, nil
 }
 
 // Backend is the concrete SDL3 backend.
@@ -79,10 +97,8 @@ func newBackend(opts Options) (*Backend, error) {
 
 // Enable enables SDL3, opens the window and font, and starts event polling.
 //
-// The first call loads the SDL3 and SDL3_ttf shared libraries via the bundled
-// github.com/Zyko0/go-sdl3/bin/binsdl and .../bin/binttf binaries, so callers
-// do not need to manage library loading themselves. Subsequent Enable calls
-// reuse the already-loaded libraries and only cycle SDL3's subsystem refcount.
+// Each Enable loads the bundled SDL3 & SDL3_ttf libraries and Restore unloads
+// them.
 func (b *Backend) Enable() (geom.Size, error) {
 	size, err := b.Core.Enable()
 	if err != nil {
@@ -214,8 +230,7 @@ func (b *Backend) Restore() error {
 		b.window = nil
 	}
 
-	ttf.Quit()
-	sdl.Quit()
+	unloadLibraries()
 	b.Close()
 
 	return b.Core.Restore()
@@ -349,7 +364,7 @@ type glyphTexture struct {
 // rendering r as one-rune text, so it already includes the left bearing and
 // only needs centering by advance.
 //
-// ponytail: unbounded cache, one texture per rune/style/color seen. Add LRU
+// NOTE: unbounded cache, one texture per rune/style/color seen. Add LRU
 // eviction if long sessions with many colors bloat VRAM.
 func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
 	key := glyphKey{r: r, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}
@@ -523,10 +538,6 @@ func (b *Backend) handleCtrlModifiedKey(key sdl.Keycode, mod sdl.Keymod) bool {
 }
 
 // New creates a windowed SDL3 backend.
-//
-// The first call to Enable on any SDL3 backend loads the SDL3 and SDL3_ttf
-// shared libraries via github.com/Zyko0/go-sdl3/bin/binsdl and .../bin/binttf;
-// callers do not need to manage library loading themselves.
 func New(opts Options) (backend.Backend, error) {
 	return newBackend(opts)
 }

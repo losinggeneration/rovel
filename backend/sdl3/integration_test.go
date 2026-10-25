@@ -13,13 +13,11 @@ import (
 // embeds the SDL3 and SDL3_ttf shared libraries; extracting them on every
 // test run slows the ordinary `go test ./...` loop considerably.
 //
-// Library loading is exercised by Enable itself (loadLibraries), so this test
-// also covers the auto-load path users rely on.
+// Enable loads the libraries and Restore unloads them, so this covers that too.
 //
-// ponytail: process may SIGSEGV during test-cleanup teardown — the bundled
-// SDL3/dummy-driver pairing sometimes segfaults inside binsdl.Unload after the
-// assertions pass. The test assertions themselves complete successfully; this
-// is upstream binsdl cleanup, not backend code.
+// NOTE: the process segfaults during teardown after the test passes. It did
+// that before Restore unloaded the libraries too, so I think it's the bundled
+// SDL3 with the dummy driver and not backend code.
 func TestBackendEnablePresentRestore_DummyVideo(t *testing.T) {
 	if os.Getenv("SDL3_BACKEND_INTEGRATION") == "" {
 		t.Skip("set SDL3_BACKEND_INTEGRATION=1 to enable the dummy-video integration test")

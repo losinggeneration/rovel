@@ -311,7 +311,7 @@ type glyphTexture struct {
 // rendering r as one-rune text, so it already includes the left bearing and
 // only needs centering by advance.
 //
-// ponytail: unbounded cache, one texture per rune/style/color seen. Add LRU
+// NOTE: unbounded cache, one texture per rune/style/color seen. Add LRU
 // eviction if long sessions with many colors bloat VRAM.
 func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
 	key := glyphKey{r: r, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}

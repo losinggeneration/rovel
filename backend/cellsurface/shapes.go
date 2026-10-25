@@ -96,7 +96,7 @@ const (
 // boxArms holds the up, right, down, and left arm weights of a box rune.
 type boxArms [4]uint8
 
-// ponytail: dashed lines draw solid, and mixed light/heavy tees, crosses, and
+// NOTE: dashed lines draw solid, and mixed light/heavy tees, crosses, and
 // diagonals fall back to the font. Add them here if they show up in practice.
 var boxRunes = map[rune]boxArms{
 	'─': {0, 1, 0, 1}, '━': {0, 2, 0, 2}, '│': {1, 0, 1, 0}, '┃': {2, 0, 2, 0},
