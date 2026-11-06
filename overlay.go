@@ -44,6 +44,21 @@ func (o *Overlay) Rect() geom.Rect   { return o.rect }
 func (o *Overlay) SavedFocus() ID    { return o.savedFocus }
 func (o *Overlay) OnDismiss() func() { return o.onDismiss }
 
+// SetRoot replaces overlay content on the app loop without dismissing it or
+// changing its identity, order, placement, or saved focus. Root must be non-nil.
+// Layout runs before the next dispatch or paint, repairing focus and capture
+// for removed views. Pass nil only while configuring an unmounted overlay.
+func (o *Overlay) SetRoot(ctx *Ctx, root View) {
+	if root == nil {
+		panic("rovel: nil overlay root")
+	}
+	o.root = root
+	if ctx != nil {
+		ctx.InvalidateLayout()
+		ctx.Invalidate(o.rect)
+	}
+}
+
 // OverlayManager manages a stack of overlays.
 type OverlayManager struct {
 	stack []*Overlay

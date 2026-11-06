@@ -1017,6 +1017,9 @@ func (a *App) compactEventBatch(batch []Event) []Event {
 
 // handleEvent processes a single event.
 func (a *App) handleEvent(e Event) {
+	if a.layoutDirty {
+		a.layout()
+	}
 	switch evt := e.(type) {
 	case KeyEvent:
 		a.handleKeyEvent(evt)
@@ -1270,16 +1273,6 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 
 	ctx := a.mkCtx()
 
-	// Drop a grab whose target left the mounted tree (e.g. its overlay was
-	// dismissed mid-drag): routing to an unmounted view would move a window
-	// nobody can see, and would pin its subtree in memory until the next
-	// release — which may never arrive.
-	if a.mouse.grab != nil {
-		if _, mounted := a.nodes[a.mouse.grab.ID()]; !mounted {
-			a.mouse.grab = nil
-		}
-	}
-
 	// Implicit grab: drags and release go to the pressed target even when
 	// the pointer has left its rect.
 	if a.mouse.grab != nil && (e.Action == event.MouseDrag || e.Action == event.MouseRelease) {
@@ -1305,6 +1298,25 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 	if target := a.hitTest(a.root, e.X, e.Y); target != nil {
 		a.tryGrab(e, target)
 		target.Handle(e, ctx)
+	}
+}
+
+// releaseCapture ends the current press: no grab, held button, or drag remain.
+func (a *App) releaseCapture() {
+	a.mouse.grab = nil
+	a.mouse.pressButton = event.MouseButtonNone
+	a.mouse.dragging = false
+}
+
+// dropUnmountedGrab releases capture when the grabbed view left the mounted
+// tree (its overlay was dismissed or a container replaced it mid-drag).
+// Routing to an unmounted view would move a window nobody can see and pin its
+// subtree until a release that may never arrive.
+func (a *App) dropUnmountedGrab() {
+	if g := a.mouse.grab; g != nil {
+		if entry, ok := a.nodes[g.ID()]; !ok || entry.view != g {
+			a.releaseCapture()
+		}
 	}
 }
 

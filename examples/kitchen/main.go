@@ -139,8 +139,8 @@ func (s *state) buildUI() rovel.View {
 	right := s.buildRightColumn()
 
 	split := layout.NewSplit(layout.Horizontal)
-	split.SetFirst(left)
-	split.SetSecond(right)
+	split.SetFirst(nil, left)
+	split.SetSecond(nil, right)
 	split.SetRatio(nil, 0.45)
 
 	mainVStack := layout.NewVStack()

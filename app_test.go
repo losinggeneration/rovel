@@ -1755,3 +1755,63 @@ func TestLayoutPreservesMountedGrab(t *testing.T) {
 		}
 	}
 }
+
+func TestStructuralLayoutRepairsRemovedCaptureAndFocus(t *testing.T) {
+	app, _ := New(AppOpts{})
+	app.size = geom.Size{W: 20, H: 5}
+	a, b := newTestView(true), newTestView(true)
+	root := newTestRoot(a, b)
+	app.SetRoot(root)
+	app.layout()
+	app.setRequestFocus(a.ID())
+	app.mouse.grab = b
+	root.children = []View{b, a, newTestView(false)}
+	app.InvalidateLayout()
+	app.layout()
+	if app.focusedID != a.ID() || app.mouse.grab != b {
+		t.Fatal("reorder lost focus/capture")
+	}
+	root.children = []View{b}
+	app.InvalidateLayout()
+	app.layout()
+	if app.focusedID != b.ID() || app.mouse.grab != b {
+		t.Fatal("focus removal not repaired")
+	}
+	root.children = nil
+	app.InvalidateLayout()
+	app.layout()
+	if app.focusedID != 0 || app.mouse.grab != nil {
+		t.Fatal("removed focus/capture remains")
+	}
+}
+
+func TestOverlaySetRootPreservesIdentityAndModalFocus(t *testing.T) {
+	app, _ := New(AppOpts{})
+	app.size = geom.Size{W: 20, H: 5}
+	main := newTestView(true)
+	app.SetRoot(main)
+	app.layout()
+	app.setRequestFocus(main.ID())
+	old, next := newTestView(true), newTestView(true)
+	dismissed := 0
+	o := app.ShowOverlay(OverlayOpts{Root: old, Modal: true, Place: testPlacement{geom.Rect{X: 2, Y: 1, W: 10, H: 3}}, OnDismiss: func() { dismissed++ }})
+	id, rect, saved := o.ID(), o.Rect(), o.SavedFocus()
+	app.mouse.grab = old
+	o.SetRoot(app.mkCtx(), next)
+	if !app.layoutDirty {
+		t.Fatal("root mutation did not request layout")
+	}
+	app.layout()
+	if o.ID() != id || o.Rect() != rect || o.SavedFocus() != saved || app.overlays.TopOverlay() != o || dismissed != 0 {
+		t.Fatal("overlay identity/placement/dismissal changed")
+	}
+	if app.focusedID != next.ID() || app.mouse.grab != nil {
+		t.Fatal("modal focus/capture not repaired")
+	}
+	if _, mounted := app.nodes[old.ID()]; mounted {
+		t.Fatal("old root still mounted")
+	}
+	if app.hitTest(next, 3, 2) != next {
+		t.Fatal("new content cannot be hit tested")
+	}
+}

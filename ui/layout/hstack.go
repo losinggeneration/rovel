@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"slices"
+
 	"github.com/losinggeneration/rovel"
 	"github.com/losinggeneration/rovel/ui"
 )
@@ -20,7 +22,7 @@ func NewHStack() *HStack {
 
 func NewHStackWithChildren(children []Child) *HStack {
 	s := NewHStack()
-	s.children = children
+	s.children = slices.Clone(children)
 
 	return s
 }
@@ -32,10 +34,24 @@ func NewHStackWithGap(children []Child, gap int) *HStack {
 	return s
 }
 
+// SetChildren replaces the ordered child list, copying the slice but retaining
+// view instances. On the app loop, pass its Ctx to request layout before the
+// next dispatch or paint. Removed focus and capture targets are repaired then.
+// A nil context is for unmounted construction only. Children must be non-nil
+// with unique IDs in the mounted tree.
+func (s *HStack) SetChildren(ctx *rovel.Ctx, children []Child) {
+	s.children = slices.Clone(children)
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
+}
+
+// Add appends a child during unmounted construction. Use SetChildren on mounted stacks.
 func (s *HStack) Add(v rovel.View) {
 	s.children = append(s.children, NewChild(v))
 }
 
+// AddChild appends a child during unmounted construction. Use SetChildren on mounted stacks.
 func (s *HStack) AddChild(c Child) {
 	s.children = append(s.children, c)
 }

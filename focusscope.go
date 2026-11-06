@@ -116,6 +116,15 @@ func (a *App) focusScopeOf(id ID) ID {
 // Repair chain: (1) scopeMemory lastFocused if still valid, (2) first focusable
 // in same scope, (3) walk to parent scope, (4) clear focus.
 func (a *App) ensureValidFocusScoped() {
+	if modal := a.overlays.TopModal(); modal != nil {
+		entry := a.nodes[a.focusedID]
+		if entry == nil || !entry.focusable || entry.overlayID != modal.id {
+			a.setRequestFocus(0)
+			a.focusFirstIn(modal.root)
+		}
+		return
+	}
+
 	if a.focusedID == 0 {
 		return
 	}

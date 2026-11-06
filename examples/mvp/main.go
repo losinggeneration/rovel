@@ -609,12 +609,12 @@ func buildRoot(st *appState, app *rovel.App, status rovel.View, form rovel.View,
 	hpanes := layout.NewSplit(layout.Horizontal)
 
 	// Left: Form (with border already)
-	hpanes.SetFirst(form)
+	hpanes.SetFirst(nil, form)
 
 	// Center: Editor (with border)
 	editorBorder := layout.NewBorder(editor)
 	editorBorder.SetTitle(nil, " Editor ")
-	hpanes.SetSecond(editorBorder)
+	hpanes.SetSecond(nil, editorBorder)
 
 	// Right: History list (with border)
 	historyBorder := layout.NewBorder(history)

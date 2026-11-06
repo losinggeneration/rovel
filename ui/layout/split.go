@@ -33,14 +33,32 @@ func NewSplit(orientation Orientation) *Split {
 	}
 }
 
-// SetFirst sets the first (top or left) child.
-func (s *Split) SetFirst(v rovel.View) {
+// SetFirst replaces the first (top or left) child, retaining the view instance.
+// On the app loop, pass its Ctx to request layout before the next dispatch or
+// paint; focus and capture on a removed view are repaired then. A nil context
+// is for unmounted construction only.
+func (s *Split) SetFirst(ctx *rovel.Ctx, v rovel.View) {
+	if s.first == v {
+		return
+	}
 	s.first = v
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
 }
 
-// SetSecond sets the second (bottom or right) child.
-func (s *Split) SetSecond(v rovel.View) {
+// SetSecond replaces the second (bottom or right) child, retaining the view instance.
+// On the app loop, pass its Ctx to request layout before the next dispatch or
+// paint; focus and capture on a removed view are repaired then. A nil context
+// is for unmounted construction only.
+func (s *Split) SetSecond(ctx *rovel.Ctx, v rovel.View) {
+	if s.second == v {
+		return
+	}
 	s.second = v
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
 }
 
 // SetRatio sets the split ratio for the first child, clamped to [0, 1].

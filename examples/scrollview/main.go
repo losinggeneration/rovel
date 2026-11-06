@@ -63,8 +63,8 @@ func main() {
 
 	// Use a vertical split to constrain scroll view to top portion of screen
 	split := layout.NewSplit(layout.Vertical)
-	split.SetFirst(border)
-	split.SetSecond(status)
+	split.SetFirst(nil, border)
+	split.SetSecond(nil, status)
 	split.SetRatio(nil, 0.8) // 80% for scroll view, 20% for status
 
 	app.SetRoot(&Root{split})

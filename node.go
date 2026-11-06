@@ -40,7 +40,10 @@ type focusScopeIface interface {
 // focus scope membership, and overlay tags.
 //
 // Must be called after SetRoot, ShowOverlay, DismissOverlay, and when layoutDirty.
+// It is the only place mounted membership changes, so it also drops a stale grab.
 func (a *App) rebuildTree() {
+	defer a.dropUnmountedGrab()
+
 	a.nodes = make(map[ID]*nodeEntry, len(a.nodes)+16)
 
 	if a.root == nil {

@@ -178,3 +178,20 @@ func TestTextInputTypesJoinedEmoji(t *testing.T) {
 		t.Fatalf("text=%q cursor=%d", input.Text(), input.cursor)
 	}
 }
+
+func TestSetChildrenPreservesInputState(t *testing.T) {
+	input := NewTextInput()
+	input.SetText(nil, "long line to scroll and select")
+	input.cursor, input.anchor, input.scrollX = 20, 18, 12
+	a, b := NewLabel("a"), NewLabel("b")
+	s := layout.NewVStackWithChildren([]layout.Child{layout.NewChild(a), layout.NewChild(input)})
+	bounds := rovel.Rect{W: 10, H: 6}
+	s.Layout(bounds)
+	ctx := &rovel.Ctx{FocusedID: input.ID(), InvalidateLayout: func() { s.Layout(bounds) }}
+	for _, children := range [][]layout.Child{{layout.NewChild(b), layout.NewChild(input), layout.NewChild(a)}, {layout.NewChild(input)}} {
+		s.SetChildren(ctx, children)
+		if input.cursor != 20 || input.anchor != 18 || input.scrollX != 12 || ctx.FocusedID != input.ID() {
+			t.Fatal("structural mutation reset input")
+		}
+	}
+}

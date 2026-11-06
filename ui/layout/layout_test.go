@@ -153,8 +153,8 @@ func TestSplit(t *testing.T) {
 	child1 := newSimpleView(4, 1, false)
 	child2 := newSimpleView(5, 1, false)
 
-	split.SetFirst(child1)
-	split.SetSecond(child2)
+	split.SetFirst(nil, child1)
+	split.SetSecond(nil, child2)
 
 	if split.ID() == (rovel.ID(0)) {
 		t.Fatal("ID should not be zero")
@@ -802,6 +802,8 @@ func TestContainerSettersRequestLayoutOnlyOnChange(t *testing.T) {
 		{"VStack.SetGap", func() { vs.SetGap(ctx, 2) }},
 		{"Padding.SetInsets", func() { pad.SetInsets(ctx, 1, 2, 3, 4) }},
 		{"Split.SetRatio", func() { split.SetRatio(ctx, 0.25) }},
+		{"Split.SetFirst", func() { split.SetFirst(ctx, pad) }},
+		{"Split.SetSecond", func() { split.SetSecond(ctx, border) }},
 	} {
 		layouts, paints = 0, 0
 		tc.set()
@@ -822,5 +824,32 @@ func TestContainerSettersRequestLayoutOnlyOnChange(t *testing.T) {
 	split.SetRatio(ctx, 1)
 	if layouts != 1 {
 		t.Errorf("clamped SetRatio: layouts=%d, want 1", layouts)
+	}
+}
+
+func TestSetChildrenRetainsInstances(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		a, b, c := newSimpleView(1, 1, true), newSimpleView(1, 1, true), newSimpleView(1, 1, true)
+		var s interface {
+			rovel.View
+			Children() []rovel.View
+			SetChildren(*rovel.Ctx, []Child)
+		} = NewHStackWithChildren([]Child{NewChild(a), NewChild(b)})
+		if vertical {
+			s = NewVStackWithChildren([]Child{NewChild(a), NewChild(b)})
+		}
+		calls := 0
+		ctx := &rovel.Ctx{InvalidateLayout: func() { calls++ }}
+		children := []Child{NewChild(c), NewChild(b), NewChild(a)}
+		s.SetChildren(ctx, children)
+		children[0] = NewChild(a)
+		if s.Children()[0] != c || s.Children()[1] != b || s.Children()[2] != a {
+			t.Fatal("replacement aliased slice or rebuilt instances")
+		}
+		s.SetChildren(ctx, []Child{NewChild(b)})
+		s.Layout(rovel.Rect{W: 20, H: 10})
+		if len(s.Children()) != 1 || s.Children()[0] != b || calls != 2 {
+			t.Fatal("removal/replacement failed")
+		}
 	}
 }
