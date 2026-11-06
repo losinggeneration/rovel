@@ -27,7 +27,7 @@ func NewVStackWithChildren(children []Child) *VStack {
 
 func NewVStackWithGap(children []Child, gap int) *VStack {
 	s := NewVStackWithChildren(children)
-	s.gap = gap
+	s.gap = max(0, gap)
 
 	return s
 }
@@ -40,9 +40,11 @@ func (s *VStack) AddChild(c Child) {
 	s.children = append(s.children, c)
 }
 
-// SetGap sets the cells between children and requests layout when it changes.
-// A nil context configures an unmounted stack without invalidation.
+// SetGap sets the cells between children, clamped to zero, and requests
+// layout when it changes. A nil context configures an unmounted stack without
+// invalidation.
 func (s *VStack) SetGap(ctx *rovel.Ctx, gap int) {
+	gap = max(0, gap)
 	if s.gap == gap {
 		return
 	}
@@ -78,13 +80,11 @@ func (s *VStack) Layout(r rovel.Rect) {
 		view      rovel.View
 		opts      SizePolicy
 		minH      int
-		prefH     int
 		allocated int
 	}
 
 	infos := make([]childInfo, n)
 	totalMinH := 0
-	totalPrefH := 0
 	maxW := 0
 	totalStretch := 0
 
@@ -95,20 +95,13 @@ func (s *VStack) Layout(r rovel.Rect) {
 
 		minSz := c.View.MinSize()
 
-		info.minH = minSz.H
+		info.minH = max(0, minSz.H)
 
 		if minSz.W > maxW {
 			maxW = minSz.W
 		}
 
-		if ps, ok := c.View.(ui.PreferredSizer); ok {
-			info.prefH = ps.PreferredSize().H
-		} else {
-			info.prefH = minSz.H
-		}
-
 		totalMinH += info.minH
-		totalPrefH += info.prefH
 
 		if c.Opts.GrowY && c.Opts.StretchY > 0 {
 			totalStretch += c.Opts.StretchY
@@ -153,6 +146,7 @@ func (s *VStack) Layout(r rovel.Rect) {
 	y := r.Y
 
 	for i := range infos {
+		y = min(y, r.Y+max(0, r.H))
 		childH := infos[i].allocated
 		if childH < 0 {
 			childH = 0
