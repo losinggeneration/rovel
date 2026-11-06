@@ -832,3 +832,82 @@ func TestIntegration_RichTextLogicalFrame(t *testing.T) {
 		t.Fatal("native styles/reset lost in frame")
 	}
 }
+
+func TestIntegration_PostUnicodeRelayoutComposition(t *testing.T) {
+	be := memory.New(geom.Size{W: 12, H: 4})
+	app, err := rovel.New(rovel.AppOpts{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+	label, sibling := widgets.NewLabel("initial"), widgets.NewLabel("sibling")
+	stack := layout.NewVStackWithChildren([]layout.Child{layout.NewChild(label), layout.NewChild(sibling)})
+	app.SetRoot(stack)
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	// Accepted asynchronously before Run, with the ordinary setter context.
+	if err := app.Post(func(ctx *rovel.Ctx) { label.SetText(ctx, "👩‍💻\na\u0301") }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+	t.Cleanup(func() {
+		app.Quit()
+		be.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("Run did not stop")
+		}
+		if err := app.Restore(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, tc := range []struct {
+		text string
+		rows int
+	}{{"👩‍💻\na\u0301", 2}, {"♥️", 1}, {"日\n👩‍💻\na\u0301", 3}} {
+		if tc.text != "👩‍💻\na\u0301" {
+			if err := app.Post(func(ctx *rovel.Ctx) { label.SetText(ctx, tc.text) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		lines := strings.Split(tc.text, "\n")
+		for {
+			frame, ok := be.LastFrame()
+			matches := ok && frame.At(0, tc.rows).Text() == "s"
+			if matches {
+				for row, line := range lines {
+					if frame.At(0, row).Text() != line {
+						matches = false
+					}
+				}
+			}
+			if matches {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("posted Unicode layout not presented: %q", tc.text)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		geometry := make(chan bool, 1)
+		if err := app.Post(func(ctx *rovel.Ctx) {
+			geometry <- label.Rect().H == tc.rows && sibling.Rect().Y == tc.rows && stack.Children()[0] == label
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case good := <-geometry:
+			if !good {
+				t.Fatal("allocation/identity mismatch")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("geometry check stalled")
+		}
+	}
+}
