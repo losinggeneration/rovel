@@ -84,8 +84,8 @@ type KeyEvent struct {
 	ShiftedRune rune
 }
 
-// TextRune returns the printable character produced by an unmodified or
-// Shift-only key. Control and Alt combinations are shortcuts, not text.
+// TextRune returns text produced by an unmodified or Shift-only key, including
+// joiners needed inside graphemes. Control and Alt combinations are shortcuts.
 func (e KeyEvent) TextRune() (rune, bool) {
 	if e.Key != KeyRune || e.Mod&^ModShift != 0 {
 		return 0, false
@@ -94,7 +94,7 @@ func (e KeyEvent) TextRune() (rune, bool) {
 	if e.Mod&ModShift != 0 && e.ShiftedRune != 0 {
 		r = e.ShiftedRune
 	}
-	return r, unicode.IsPrint(r)
+	return r, unicode.IsPrint(r) || r == 0x200c || r == 0x200d
 }
 
 func (KeyEvent) isEvent() {}

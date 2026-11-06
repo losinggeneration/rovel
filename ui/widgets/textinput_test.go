@@ -3,10 +3,12 @@ package widgets
 import (
 	"testing"
 
+	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/render"
 	"github.com/losinggeneration/rovel/style"
 	"github.com/losinggeneration/rovel/text"
+	"github.com/losinggeneration/rovel/ui"
 	"github.com/losinggeneration/rovel/ui/layout"
 
 	"github.com/losinggeneration/rovel"
@@ -126,5 +128,53 @@ func TestLabelRelayoutPreservesInputState(t *testing.T) {
 		if input.cursor != 20 || input.anchor != 18 || input.scrollX != 12 || ctx.FocusedID != input.ID() || stack.Children()[1] != input {
 			t.Fatal("label relayout changed the input instance or interaction state")
 		}
+	}
+}
+
+func TestTextInputGraphemeEditing(t *testing.T) {
+	for _, s := range []string{"👩‍💻", "♥️", "a\u0301\u0327", "x", "日"} {
+		input := NewTextInput()
+		input.Layout(rovel.Rect{W: 20, H: 1})
+		ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+		input.SetText(ctx, s+"!")
+		if input.Text() != s+"!" {
+			t.Fatalf("set lost %q", s)
+		}
+		input.HandleAction(ui.ActionMoveLeft, ctx)
+		if input.cursor != len(s) {
+			t.Fatal("left split grapheme")
+		}
+		input.HandleAction(ui.ActionMoveLeft, ctx)
+		if input.cursor != 0 {
+			t.Fatal("left did not reach start")
+		}
+		input.HandleAction(ui.ActionMoveRight, ctx)
+		input.HandleAction(ui.ActionDeleteBackward, ctx)
+		if input.Text() != "!" {
+			t.Fatalf("delete split grapheme: %q", input.Text())
+		}
+		input.Handle(event.PasteEvent{Text: s}, ctx)
+		if input.Text() != s+"!" || input.cursor != len(s) {
+			t.Fatalf("paste lost grapheme: %q", input.Text())
+		}
+		buf := render.NewBuffer(20, 1)
+		input.Paint(rovel.NewDrawer(rovel.NewPainter(render.NewPainter(buf, rovel.Rect{W: 20, H: 1}, style.Style{}), style.Style{})), ctx)
+		if buf.At(0, 0).Text() != s {
+			t.Fatalf("paint lost %q: %+v", s, buf.At(0, 0))
+		}
+	}
+}
+
+func TestTextInputTypesJoinedEmoji(t *testing.T) {
+	input := NewTextInput()
+	input.Layout(rovel.Rect{W: 20, H: 1})
+	ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+	for _, r := range "👩‍💻" {
+		if !input.Handle(event.KeyEvent{Key: event.KeyRune, Rune: r}, ctx) {
+			t.Fatalf("rune %U rejected", r)
+		}
+	}
+	if input.Text() != "👩‍💻" || input.cursor != len(input.Text()) {
+		t.Fatalf("text=%q cursor=%d", input.Text(), input.cursor)
 	}
 }

@@ -367,3 +367,29 @@ func TestCellsDiffer_AllFields(t *testing.T) {
 		})
 	}
 }
+
+func TestDiffRunsShiftUnicodePrefix(t *testing.T) {
+	back, front := NewBuffer(40, 1), NewBuffer(40, 1)
+	front.Clear(Cell{R: ' '})
+	painter := NewPainter(back, geom.Rect{W: 40, H: 1}, style.Style{})
+	damage := NewDamage(40, 1)
+	damage.AddRect(geom.Rect{W: 40, H: 1})
+	for _, line := range []string{"ASCII 日 👩‍💻 ♥️ á", "nASCII 日 👩‍💻 ♥️ á", "ASCII 日 👩‍💻 ♥️ á"} {
+		back.Clear(Cell{R: ' '})
+		painter.Text(0, 0, line, style.Style{})
+		runs := DiffRuns(back, front, damage)
+		for _, run := range runs {
+			for _, buf := range []*Buffer{back, front} {
+				if buf.At(run.X0, 0).WideCont {
+					t.Errorf("line=%q run=%+v starts inside wide grapheme", line, run)
+				}
+				if buf.At(run.X1-1, 0).Wide {
+					t.Errorf("line=%q run=%+v ends inside wide grapheme", line, run)
+				}
+			}
+		}
+		for x := range back.W {
+			*front.At(x, 0) = *back.At(x, 0)
+		}
+	}
+}

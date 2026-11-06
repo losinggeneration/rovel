@@ -28,7 +28,7 @@ func StripANSI(s string) string {
 // ANSIWidth returns the visible terminal cell width of s after ignoring ANSI
 // and terminal control sequences.
 func ANSIWidth(s string) int {
-	return uniseg.StringWidth(StripANSI(s))
+	return Width(StripANSI(s))
 }
 
 // ANSITruncate returns s truncated to width visible cells while preserving ANSI
@@ -61,7 +61,7 @@ func ANSITruncate(s string, width int, ellipsis bool) string {
 			open = updateSGROpen(open, cluster)
 			continue
 		}
-		cw := uniseg.StringWidth(cluster)
+		cw := Width(cluster)
 		if w+cw > limit {
 			break
 		}
@@ -111,7 +111,7 @@ func ANSIWrap(s string, width int) []string {
 			}
 			continue
 		}
-		cw := uniseg.StringWidth(cluster)
+		cw := Width(cluster)
 		if w > 0 && w+cw > width {
 			if len(open) > 0 {
 				cur.WriteString("\x1b[0m")
@@ -189,7 +189,7 @@ func ANSIWrapWords(s string, width int) []string {
 			if c == "" || c[0] == 0x1b {
 				continue
 			}
-			cols += uniseg.StringWidth(c)
+			cols += Width(c)
 			hasWord = true
 		}
 	}
@@ -224,7 +224,7 @@ func ANSIWrapWords(s string, width int) []string {
 				open = append(open, cluster)
 			}
 		default:
-			cw := uniseg.StringWidth(cluster)
+			cw := Width(cluster)
 			if cols > 0 && cols+cw > width {
 				if lastSpace > 0 {
 					emit(lastSpace, openAtSpace)
@@ -276,7 +276,7 @@ func ANSISliceStrict(s string, start, end int) string {
 			}
 			continue
 		}
-		cw := uniseg.StringWidth(cluster)
+		cw := Width(cluster)
 		if w >= start && w+cw <= end {
 			out.WriteString(cluster)
 		}

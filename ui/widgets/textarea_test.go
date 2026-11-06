@@ -823,3 +823,46 @@ func TestTextArea_RawKeys(t *testing.T) {
 		t.Fatal("Ctrl+A: want select-all")
 	}
 }
+
+func TestTextAreaGraphemeEditing(t *testing.T) {
+	for _, s := range []string{"👩‍💻", "♥️", "a\u0301\u0327", "x", "日"} {
+		input := NewTextArea()
+		input.Layout(rovel.Rect{W: 20, H: 3})
+		ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+		input.SetText(ctx, "first\n"+s+"!")
+		if input.Text() != "first\n"+s+"!" {
+			t.Fatalf("set lost %q", s)
+		}
+		input.HandleAction(ui.ActionMoveLeft, ctx)
+		if input.cursor != 6+len(s) {
+			t.Fatal("left split grapheme")
+		}
+		input.HandleAction(ui.ActionDeleteBackward, ctx)
+		if input.Text() != "first\n!" {
+			t.Fatalf("delete split grapheme: %q", input.Text())
+		}
+		input.Handle(event.PasteEvent{Text: s}, ctx)
+		if input.Text() != "first\n"+s+"!" {
+			t.Fatalf("paste lost grapheme: %q", input.Text())
+		}
+		buf := render.NewBuffer(20, 3)
+		input.Paint(rovel.NewDrawer(rovel.NewPainter(render.NewPainter(buf, rovel.Rect{W: 20, H: 3}, style.Style{}), style.Style{})), ctx)
+		if buf.At(0, 1).Text() != s {
+			t.Fatalf("paint lost %q: %+v", s, buf.At(0, 1))
+		}
+	}
+}
+
+func TestTextAreaTypesJoinedEmoji(t *testing.T) {
+	input := NewTextArea()
+	input.Layout(rovel.Rect{W: 20, H: 3})
+	ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+	for _, r := range "👩‍💻" {
+		if !input.Handle(event.KeyEvent{Key: event.KeyRune, Rune: r}, ctx) {
+			t.Fatalf("rune %U rejected", r)
+		}
+	}
+	if input.Text() != "👩‍💻" || input.cursor != len(input.Text()) {
+		t.Fatalf("text=%q cursor=%d", input.Text(), input.cursor)
+	}
+}

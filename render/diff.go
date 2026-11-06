@@ -78,7 +78,7 @@ func DiffRuns(back, front *Buffer, dmg *Damage) []Run {
 func cellsDiffer(a, b Cell) bool {
 	// Keep in sync with what Flush writes and what Painter sets.
 	// TODO: if you add fields to Cell that affect terminal output, include them.
-	return a.R != b.R ||
+	return a.R != b.R || a.Suffix != b.Suffix ||
 		a.Style != b.Style ||
 		a.Wide != b.Wide ||
 		a.WideCont != b.WideCont

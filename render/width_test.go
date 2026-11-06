@@ -64,12 +64,11 @@ func TestRuneWidth_Emoji(t *testing.T) {
 }
 
 func TestRuneWidth_RegionalIndicator(t *testing.T) {
-	// Regional Indicator symbols are treated as narrow so flag pairs occupy 2 cells.
-	if got := RuneWidth('🇺'); got != 1 {
-		t.Errorf("RuneWidth(🇺) = %d, want 1", got)
-	}
-
-	if got := RuneWidth('🇸'); got != 1 {
-		t.Errorf("RuneWidth(🇸) = %d, want 1", got)
+	// A lone regional indicator measures like text.Width; Painter.Text stores a
+	// flag pair as one two-cell grapheme rather than painting it rune by rune.
+	for _, r := range []rune{'🇺', '🇸'} {
+		if got := RuneWidth(r); got != 2 {
+			t.Errorf("RuneWidth(%c) = %d, want 2", r, got)
+		}
 	}
 }

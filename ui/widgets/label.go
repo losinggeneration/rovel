@@ -83,25 +83,14 @@ func (l *Label) PreferredSize() geom.Size {
 }
 
 func (l *Label) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
-	x := l.rect.X
-	y := l.rect.Y
-
 	st := l.st
 	if st == (style.Style{}) {
 		st = ctx.Theme.Base
 	}
-
-	for _, r := range l.text {
-		if r == '\n' {
-			x = l.rect.X
-			y++
-
-			continue
-		}
-
-		d.DrawText(rovel.Point{X: x, Y: y}, string(r), st)
-		x += rovel.RuneWidth(r)
+	for row, line := range strings.Split(l.text, "\n") {
+		d.DrawText(rovel.Point{X: l.rect.X, Y: l.rect.Y + row}, line, st)
 	}
+
 }
 
 func (l *Label) Handle(e rovel.Event, ctx *rovel.Ctx) bool {

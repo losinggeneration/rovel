@@ -1,8 +1,12 @@
 package render
 
 import (
+	"unicode/utf8"
+
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
+	"github.com/losinggeneration/rovel/text"
+	"github.com/rivo/uniseg"
 )
 
 // Painter provides an immediate-mode drawing API for rendering to a buffer.
@@ -62,18 +66,25 @@ func (p *Painter) SetClipRect(r geom.Rect) {
 	p.clip = clampClipToBuffer(r, p.buf)
 }
 
-// Text writes a string at position, advancing by rune width.
-func (p *Painter) Text(x, y int, s string, style style.Style) {
+// Text writes complete graphemes, advancing by the shared text.Width policy.
+// A partially clipped wide grapheme is not drawn. Terminal controls are removed.
+func (p *Painter) Text(x, y int, s string, st style.Style) {
 	x += p.offsetX
-
 	y += p.offsetY
-	for _, r := range s {
-		if IsClipped(x, y, p.clip) {
+	rest, state := text.Sanitize(s), -1
+	for len(rest) > 0 {
+		var cluster string
+		var w int
+		cluster, rest, w, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		w = min(2, w)
+		if x >= p.clip.X+p.clip.W {
 			break
 		}
-
-		p.setCellAt(x, y, r, style)
-		x += RuneWidth(r)
+		if w > 0 && x >= p.clip.X && x+w <= p.clip.X+p.clip.W {
+			r, n := utf8.DecodeRuneInString(cluster)
+			p.setGraphemeAt(x, y, r, cluster[n:], w, st)
+		}
+		x += w
 	}
 }
 
@@ -274,17 +285,21 @@ func (p *Painter) BoxStyled(r geom.Rect, bs BoxStyle) {
 // setCellAt writes a cell at the exact coordinates without applying offset.
 // This is used internally when offset has already been applied.
 func (p *Painter) setCellAt(x, y int, r rune, style style.Style) {
+	p.setGraphemeAt(x, y, r, "", RuneWidth(r), style)
+}
+
+func (p *Painter) setGraphemeAt(x, y int, r rune, suffix string, width int, style style.Style) {
 	if IsClipped(x, y, p.clip) {
 		return
 	}
 
-	width := RuneWidth(r)
 	if width == 0 {
 		return
 	}
 
 	if width == 2 && x+1 >= p.buf.W {
 		r = '?'
+		suffix = ""
 		width = 1
 	}
 
@@ -310,6 +325,7 @@ func (p *Painter) setCellAt(x, y int, r rune, style style.Style) {
 		}
 	}
 
+	cell.Suffix = suffix
 	cell.R = r
 	cell.Style = style
 	cell.Wide = (width == 2)
@@ -317,6 +333,7 @@ func (p *Painter) setCellAt(x, y int, r rune, style style.Style) {
 
 	if width == 2 && x+1 < p.buf.W {
 		contCell := p.buf.At(x+1, y)
+		contCell.Suffix = ""
 		contCell.R = 0
 		contCell.Style = style
 		contCell.Wide = false

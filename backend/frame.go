@@ -30,7 +30,8 @@ func (f CellFrame) At(x, y int) FrameCell {
 	return f.Cells[i]
 }
 
-// RowRunes returns the runes for a row. Out-of-bounds rows return nil.
+// RowRunes returns the first rune of each cell, omitting grapheme suffixes.
+// Use GlyphRuns to retain complete text. Out-of-bounds rows return nil.
 func (f CellFrame) RowRunes(y int) []rune {
 	if y < 0 || y >= f.H {
 		return nil
@@ -62,14 +63,14 @@ func (f CellFrame) GlyphRuns(y int) []GlyphRun {
 		if len(runs) == 0 || !runs[len(runs)-1].Style.Equals(cell.Style) {
 			runs = append(runs, GlyphRun{
 				X:     x,
-				Text:  string(cell.R),
+				Text:  cell.Text(),
 				Style: cell.Style,
 			})
 
 			continue
 		}
 
-		runs[len(runs)-1].Text += string(cell.R)
+		runs[len(runs)-1].Text += cell.Text()
 	}
 
 	return runs

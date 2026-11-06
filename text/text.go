@@ -10,22 +10,26 @@
 //   - Text truncation and wrapping
 //   - Content alignment
 //
-// All functions operate on UTF-8 encoded strings. Display width is currently a
-// simplified cell-width policy shared with the renderer (CJK is treated as
-// wide; emoji/combining behavior is intentionally conservative).
+// All functions operate on UTF-8 encoded strings using extended grapheme
+// clusters and Unicode terminal-cell width tables.
 package text
 
 import (
 	cellwidth "github.com/losinggeneration/rovel/internal/width"
+	"github.com/rivo/uniseg"
 )
 
+// Width measures extended grapheme clusters in terminal cells using uniseg's
+// Unicode width tables, capping each grapheme at the two cells a Cell can
+// occupy. Joined emoji and variation selectors stay with their base. Actual
+// glyph appearance and ambiguous widths can differ by terminal.
 func Width(s string) int {
-	width := 0
-
-	for _, r := range s {
-		width += cellwidth.RuneWidth(r)
+	width, state := 0, -1
+	for len(s) > 0 {
+		var w int
+		_, s, w, state = uniseg.FirstGraphemeClusterInString(s, state)
+		width += min(2, w)
 	}
-
 	return width
 }
 

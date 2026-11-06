@@ -241,3 +241,17 @@ func TestWrap(t *testing.T) {
 		}
 	}
 }
+
+// WidthRune and Width must share one table so single-rune cell writes and
+// grapheme measurement place text identically, independent of locale.
+func TestWidthRuneAgreesWithWidth(t *testing.T) {
+	t.Setenv("LC_ALL", "ja_JP.UTF-8")
+	for r := rune(0x20); r <= 0x10ffff; r++ {
+		if (r >= 0x7f && r < 0xa0) || (r >= 0xd800 && r <= 0xdfff) {
+			continue
+		}
+		if a, b := WidthRune(r), Width(string(r)); a != b {
+			t.Fatalf("U+%04X: WidthRune=%d Width=%d", r, a, b)
+		}
+	}
+}

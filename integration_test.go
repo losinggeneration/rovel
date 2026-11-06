@@ -2,9 +2,12 @@ package rovel_test
 
 import (
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/losinggeneration/rovel/text"
 
 	"github.com/losinggeneration/rovel"
 	"github.com/losinggeneration/rovel/backend/headless"
@@ -664,3 +667,44 @@ type layoutEventRoot struct {
 
 func (v *layoutEventRoot) Children() []rovel.View                    { return v.View.(rovel.CompositeView).Children() }
 func (v *layoutEventRoot) Handle(e rovel.Event, ctx *rovel.Ctx) bool { return v.handle(e, ctx) }
+
+func TestIntegration_GraphemeFramesAndTerminal(t *testing.T) {
+	for _, s := range []string{"👩‍💻", "♥️", "a\u0301\u0327", "x", "日"} {
+		t.Run(s, func(t *testing.T) {
+			be := memory.New(geom.Size{W: 12, H: 2})
+			app, err := rovel.New(rovel.AppOpts{Backend: be})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.SetRoot(widgets.NewLabel(s + "!"))
+			if err := app.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			frame, ok := be.LastFrame()
+			if !ok {
+				t.Fatal("missing frame")
+			}
+			if frame.At(0, 0).Text() != s || frame.At(text.Width(s), 0).Text() != "!" {
+				t.Fatalf("frame lost grapheme: %+v", frame)
+			}
+			if err := app.Restore(); err != nil {
+				t.Fatal(err)
+			}
+			terminal := headless.New(geom.Size{W: 12, H: 2})
+			app, err = rovel.New(rovel.AppOpts{Backend: terminal})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.SetRoot(widgets.NewLabel(s + "!"))
+			if err := app.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(terminal.Output()), s+"!") {
+				t.Fatalf("terminal lost grapheme: %q", terminal.Output())
+			}
+			if err := app.Restore(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

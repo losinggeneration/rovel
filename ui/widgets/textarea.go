@@ -173,6 +173,8 @@ func (ta *TextArea) notifyChange(ctx *rovel.Ctx) {
 	}
 }
 
+// SetText preserves graphemes, removes terminal controls, and moves the cursor
+// to the end. Editing and deletion operate on extended grapheme boundaries.
 func (ta *TextArea) SetText(ctx *rovel.Ctx, s string) {
 	old := ta.cursor
 	ta.text = text.Sanitize(s)
@@ -312,22 +314,13 @@ func (ta *TextArea) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 			}
 
 			cluster := lineText[byteOff:next]
-			for _, r := range cluster {
-				rw := rovel.RuneWidth(r)
-				if rw <= 0 {
-					continue
-				}
-
-				if availW < rw {
-					availW = 0
-
-					break
-				}
-
-				cd.SetCell(x, y, r, st)
-				x += rw
-				availW -= rw
+			w := text.Width(cluster)
+			if w > availW {
+				break
 			}
+			d.DrawText(rovel.Point{X: x, Y: y}, cluster, st)
+			x += w
+			availW -= w
 
 			byteOff = next
 		}
@@ -816,7 +809,7 @@ func (ta *TextArea) insertText(s string) {
 	ta.cursor = text.ClampCluster(ta.text, ta.cursor)
 	ta.text = ta.text[:ta.cursor] + s + ta.text[ta.cursor:]
 	ta.cursor += len(s)
-	ta.cursor = text.ClampCluster(ta.text, ta.cursor)
+	ta.cursor = text.CeilCluster(ta.text, ta.cursor)
 	ta.rebuildLineIndex()
 }
 

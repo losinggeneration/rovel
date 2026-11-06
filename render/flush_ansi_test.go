@@ -3,7 +3,13 @@ package render
 import (
 	"bufio"
 	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/geom"
@@ -342,63 +348,6 @@ func TestANSIFlusher_emitSGR_Complete(t *testing.T) {
 	}
 }
 
-func TestANSIFlusher_emitRune_UTF8(t *testing.T) {
-	var buf bytes.Buffer
-
-	f := NewANSIFlusher(&buf)
-
-	err := f.emitRune('A')
-	if err != nil {
-		t.Errorf("emitRune() unexpected error: %v", err)
-	}
-
-	if err := f.w.Flush(); err != nil {
-		t.Errorf("Flush() unexpected error: %v", err)
-	}
-
-	if got := buf.String(); got != "A" {
-		t.Errorf("emitRune('A') = %q, want 'A'", got)
-	}
-}
-
-func TestANSIFlusher_emitRune_WideChar(t *testing.T) {
-	var buf bytes.Buffer
-
-	f := NewANSIFlusher(&buf)
-
-	err := f.emitRune('日')
-	if err != nil {
-		t.Errorf("emitRune() unexpected error: %v", err)
-	}
-
-	if err := f.w.Flush(); err != nil {
-		t.Errorf("Flush() unexpected error: %v", err)
-	}
-
-	if got := buf.String(); got != "日" {
-		t.Errorf("emitRune('日') = %q, want '日'", got)
-	}
-}
-
-func TestANSIFlusher_emitRune_Zero(t *testing.T) {
-	var buf bytes.Buffer
-
-	f := NewANSIFlusher(&buf)
-
-	err := f.emitRune(0)
-	if err != nil {
-		t.Errorf("emitRune(0) unexpected error: %v", err)
-	}
-
-	if err := f.w.Flush(); err != nil {
-		t.Errorf("Flush() unexpected error: %v", err)
-	}
-
-	if got := buf.String(); got != " " {
-		t.Errorf("emitRune(0) = %q, want ' '", got)
-	}
-}
-
 func TestANSIFlusher_FlushRuns_Simple(t *testing.T) {
 	var buf bytes.Buffer
 
@@ -659,6 +608,139 @@ func TestRawPreservesTrackedCursorForInlineAndAbsoluteFrames(t *testing.T) {
 		}
 		if !bytes.HasSuffix(buf.Bytes(), []byte("\x1b8\x1b[?25h")) {
 			t.Fatalf("cursor moved after restored raw output: %q", buf.String())
+		}
+	}
+}
+
+func TestGraphemeDiffAndANSIOutput(t *testing.T) {
+	back, front := NewBuffer(6, 1), NewBuffer(6, 1)
+	back.Clear(Cell{R: ' '})
+	front.Clear(Cell{R: ' '})
+	p := NewPainter(back, geom.Rect{W: 6, H: 1}, style.Style{})
+	dmg := NewDamage(6, 1)
+	dmg.AddRect(geom.Rect{W: 6, H: 1})
+	var output bytes.Buffer
+	f := NewANSIFlusher(&output)
+	for _, s := range []string{"👩‍💻", "👩‍🔬", "♥️", "a\u0301\u0327", "日", "x"} {
+		p.Fill(geom.Rect{W: 6, H: 1}, ' ', style.Style{})
+		p.Text(0, 0, s, style.Style{})
+		runs := DiffRuns(back, front, dmg)
+		if len(runs) == 0 {
+			t.Fatalf("no diff for %q", s)
+		}
+		output.Reset()
+		if err := f.FlushRuns(back, front, runs); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(output.Bytes(), []byte(s)) {
+			t.Fatalf("output lost grapheme %q: %q", s, output.String())
+		}
+		if len(DiffRuns(back, front, dmg)) != 0 {
+			t.Fatalf("unchanged %q still differs", s)
+		}
+		p.Text(0, 0, s, style.Style{})
+		if len(DiffRuns(back, front, dmg)) != 0 {
+			t.Fatalf("repainting %q changed cells", s)
+		}
+		for x := range back.W {
+			if *back.At(x, 0) != *front.At(x, 0) {
+				t.Fatalf("stale cell %d", x)
+			}
+		}
+	}
+	if back.At(1, 0).WideCont || back.At(1, 0).Text() != " " {
+		t.Fatal("stale continuation after narrow replacement")
+	}
+}
+
+// TestANSIFlusher_ShiftedGraphemesTerminal exercises terminal state across
+// frames; checking emitted bytes alone cannot catch wide-cell overlap erasure.
+func TestANSIFlusher_ShiftedGraphemesTerminal(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	socket := filepath.Join(t.TempDir(), "tmux.sock")
+	tmux := func(args ...string) []byte {
+		t.Helper()
+		output, err := exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", socket}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, output)
+		}
+		return output
+	}
+	tmux("new-session", "-d", "-s", "render", "-x", "60", "-y", "5", "sleep 300")
+	t.Cleanup(func() {
+		if output, err := exec.Command("tmux", "-S", socket, "kill-server").CombinedOutput(); err != nil {
+			t.Errorf("stop tmux: %v: %s", err, output)
+		}
+	})
+	tty := strings.TrimSpace(string(tmux("display-message", "-p", "-t", "render", "#{pane_tty}")))
+	terminal, err := os.OpenFile(tty, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = terminal.Close() }()
+	back, front := NewBuffer(40, 1), NewBuffer(40, 1)
+	front.Clear(Cell{R: ' '})
+	painter := NewPainter(back, geom.Rect{W: 40, H: 1}, style.Style{})
+	damage := NewDamage(40, 1)
+	damage.AddRect(geom.Rect{W: 40, H: 1})
+	var output bytes.Buffer
+	flusher := NewANSIFlusher(&output)
+	for step, line := range []string{"ASCII 日 👩‍💻 ♥️ á", "nASCII 日 👩‍💻 ♥️ á", "ASCII 日 👩‍💻 ♥️ á"} {
+		back.Clear(Cell{R: ' '})
+		painter.Text(0, 0, line, style.Style{})
+		output.Reset()
+		if err := flusher.FlushRuns(back, front, DiffRuns(back, front, damage)); err != nil {
+			t.Fatal(err)
+		}
+		// Save/restore the terminal cursor around the marker so the next frame sees
+		// exactly the cursor position left by FlushRuns, not by test instrumentation.
+		marker := fmt.Sprintf("STEP %d", step)
+		if _, err := terminal.Write(append(output.Bytes(), []byte("\x1b7\x1b[3;1H"+marker+"\x1b8")...)); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			capture := string(tmux("capture-pane", "-p", "-t", "render"))
+			if strings.Contains(capture, marker) {
+				row := strings.Split(capture, "\n")[0]
+				if row != line {
+					t.Fatalf("step %d: terminal row=%q want=%q; ANSI=%q", step, row, line, output.String())
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("terminal did not process step %d", step)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestANSIFlusher_EraseOnlyDisplacedWideCells(t *testing.T) {
+	for _, tc := range []struct {
+		old, next string
+		erase     bool
+	}{{"plain", "other", false}, {"♥️", "👩‍💻", false}, {"♥️!", " ♥️", true}, {" ♥️", "♥️!", true}, {"日", "x", true}} {
+		back, front := NewBuffer(8, 1), NewBuffer(8, 1)
+		back.Clear(Cell{R: ' '})
+		front.Clear(Cell{R: ' '})
+		NewPainter(front, geom.Rect{W: 8, H: 1}, style.Style{}).Text(0, 0, tc.old, style.Style{})
+		NewPainter(back, geom.Rect{W: 8, H: 1}, style.Style{}).Text(0, 0, tc.next, style.Style{})
+		damage := NewDamage(8, 1)
+		damage.AddRect(geom.Rect{W: 8, H: 1})
+		var out bytes.Buffer
+		if err := NewANSIFlusher(&out).FlushRuns(back, front, DiffRuns(back, front, damage)); err != nil {
+			t.Fatal(err)
+		}
+		if erased := strings.Contains(out.String(), "X"); erased != tc.erase {
+			t.Errorf("%q -> %q: erase=%v output=%q", tc.old, tc.next, erased, out.String())
+		}
+		for x := range back.W {
+			if *back.At(x, 0) != *front.At(x, 0) {
+				t.Fatalf("front mismatch at %d", x)
+			}
 		}
 	}
 }

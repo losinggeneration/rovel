@@ -126,6 +126,7 @@ type ClipboardAsyncReader interface {
 
 // FrameCell represents a single logical cell in a presented frame.
 type FrameCell struct {
+	Suffix   string // Remaining code points of the lead cell grapheme; empty on continuations.
 	R        rune
 	Style    style.Style
 	Wide     bool
@@ -152,4 +153,16 @@ type CellFrame struct {
 // duration of the call; implementations that retain the frame must copy it.
 type CellFrameSink interface {
 	PresentCellFrame(frame CellFrame) error
+}
+
+// Text returns the complete grapheme stored in a lead cell, or empty for a
+// continuation. R is the first code point; Suffix holds the rest unchanged.
+func (c FrameCell) Text() string {
+	if c.WideCont {
+		return ""
+	}
+	if c.R == 0 {
+		return " "
+	}
+	return string(c.R) + c.Suffix
 }

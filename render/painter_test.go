@@ -3,6 +3,8 @@ package render
 import (
 	"testing"
 
+	"github.com/losinggeneration/rovel/text"
+
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
 )
@@ -730,5 +732,34 @@ func TestPainter_Offset_Clipping(t *testing.T) {
 
 	if buf.At(6, 6).R != 0 {
 		t.Error("offset cell should be clipped")
+	}
+}
+
+func TestPainterGraphemeGeometry(t *testing.T) {
+	for _, s := range []string{"👩‍💻", "♥️", "a\u0301\u0327", "x", "日"} {
+		buf := NewBuffer(8, 1)
+		buf.Clear(Cell{R: ' '})
+		p := NewPainter(buf, geom.Rect{W: 8, H: 1}, style.Style{})
+		p.Text(0, 0, s+"!", style.Style{})
+		if got := buf.At(0, 0).Text(); got != s {
+			t.Fatalf("stored %q, want %q", got, s)
+		}
+		w := text.Width(s)
+		if got := buf.At(w, 0).Text(); got != "!" {
+			t.Fatalf("marker at width %d = %q", w, got)
+		}
+		p.SetClipRect(geom.Rect{X: 1, W: 3, H: 1})
+		buf.Clear(Cell{R: ' '})
+		p.Text(-w, 0, s+"ab", style.Style{})
+		if buf.At(1, 0).Text() != "b" {
+			t.Fatal("left clipping stopped before visible text")
+		}
+		if w == 2 {
+			buf.Clear(Cell{R: ' '})
+			p.Text(3, 0, s, style.Style{})
+			if buf.At(3, 0).Text() != " " || buf.At(4, 0).WideCont {
+				t.Fatal("partially clipped grapheme leaked")
+			}
+		}
 	}
 }

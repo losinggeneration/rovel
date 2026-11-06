@@ -13,7 +13,7 @@ import (
 // changing the public View contract.
 //
 // DrawText is a single-line primitive: it writes text starting at pos and
-// advances horizontally by rune width. It does not interpret '\n' as a line
+// advances horizontally by grapheme width (text.Width). Controls are sanitized. It does not interpret '\n' as a line
 // break; callers that need multiline layout must split lines themselves.
 type Drawer interface {
 	FillRect(r geom.Rect, st style.Style)

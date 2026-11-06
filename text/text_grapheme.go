@@ -2,8 +2,6 @@ package text
 
 import (
 	"unicode/utf8"
-
-	cellwidth "github.com/losinggeneration/rovel/internal/width"
 )
 
 func NextCluster(s string, i int) int {
@@ -288,18 +286,15 @@ func WidthBetween(s string, startByte, endByte int) int {
 		return 0
 	}
 
-	width := 0
+	return Width(s[startByte:endByte])
+}
 
-	for i := startByte; i < endByte; {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		width += cellwidth.RuneWidth(r)
-
-		if size <= 0 {
-			break
-		}
-
-		i += size
+// CeilCluster returns the first grapheme boundary at or after byteOff. Use it
+// after insertion because inserted text can join the following code points.
+func CeilCluster(s string, byteOff int) int {
+	start := ClampCluster(s, byteOff)
+	if start < byteOff {
+		return NextCluster(s, start)
 	}
-
-	return width
+	return start
 }

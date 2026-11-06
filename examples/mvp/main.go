@@ -20,6 +20,7 @@ import (
 	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
+	"github.com/losinggeneration/rovel/text"
 	"github.com/losinggeneration/rovel/ui"
 	"github.com/losinggeneration/rovel/ui/layout"
 	"github.com/losinggeneration/rovel/ui/virtual"
@@ -96,9 +97,9 @@ type appState struct {
 	email string
 
 	// Editor state
-	lines   []string
-	cursorX int
-	cursorY int
+	lines      []string
+	cursorByte int // byte offset at a grapheme boundary
+	cursorY    int
 
 	// Performance monitoring
 	perfEnabled bool
@@ -116,7 +117,7 @@ func newAppState(perfEnabled bool) *appState {
 			"",
 			"Try typing here:",
 		},
-		cursorX:     0,
+		cursorByte:  0,
 		cursorY:     3,
 		perfEnabled: perfEnabled,
 	}
@@ -276,13 +277,8 @@ func paintEditor(st *appState, d rovel.CellDrawer, rect geom.Rect, ctx *rovel.Ct
 	// Draw cursor
 	if st.cursorY >= 0 && st.cursorY < len(st.lines) && st.cursorY < rect.H {
 		line := st.lines[st.cursorY]
-		runes := []rune(line)
-
-		// Calculate cursor display position (not rune index)
-		cursorDisplayX := 0
-		for i := 0; i < st.cursorX && i < len(runes); i++ {
-			cursorDisplayX += rovel.RuneWidth(runes[i])
-		}
+		cursor := text.ClampCluster(line, st.cursorByte)
+		cursorDisplayX := text.ColumnOf(line, cursor)
 
 		cx := rect.X + cursorDisplayX
 
@@ -290,8 +286,11 @@ func paintEditor(st *appState, d rovel.CellDrawer, rect geom.Rect, ctx *rovel.Ct
 
 		if cx >= rect.X && cx < rect.X+rect.W {
 			ch := " "
-			if st.cursorX >= 0 && st.cursorX < len(runes) {
-				ch = string(runes[st.cursorX])
+			if cursor < len(line) {
+				ch = line[cursor:text.NextCluster(line, cursor)]
+			}
+			if cx+text.Width(ch) > rect.X+rect.W {
+				return
 			}
 
 			d.DrawText(rovel.Point{X: cx, Y: cy}, ch, rovel.Style{Attr: style.AttrReverse})
@@ -311,11 +310,13 @@ func handleEditor(
 		return false
 	}
 
-	_, oldY := st.cursorX, st.cursorY
+	oldY := st.cursorY
 
 	switch ke.Key {
 	case rovel.KeyRune:
-		insertRune(st, ke.Rune)
+		if r, ok := ke.TextRune(); ok {
+			insertRune(st, r)
+		}
 		ref.canvas.InvalidateRow(ctx, st.cursorY)
 
 		return true
@@ -386,37 +387,28 @@ func invalidateCursorMove(
 func insertRune(st *appState, r rune) {
 	ensureCursor(st)
 
-	lineRunes := []rune(st.lines[st.cursorY])
-
-	if st.cursorX < 0 {
-		st.cursorX = 0
+	insert := text.Sanitize(string(r))
+	if insert == "" {
+		return
 	}
-
-	if st.cursorX > len(lineRunes) {
-		st.cursorX = len(lineRunes)
-	}
-
-	lineRunes = append(
-		lineRunes[:st.cursorX],
-		append([]rune{r}, lineRunes[st.cursorX:]...)...,
-	)
-	st.lines[st.cursorY] = string(lineRunes)
-	st.cursorX++
+	line := st.lines[st.cursorY]
+	st.lines[st.cursorY] = line[:st.cursorByte] + insert + line[st.cursorByte:]
+	st.cursorByte = text.CeilCluster(st.lines[st.cursorY], st.cursorByte+len(insert))
 }
 
 // moveLeft moves the cursor left.
 func moveLeft(st *appState) {
 	ensureCursor(st)
 
-	if st.cursorX > 0 {
-		st.cursorX--
+	if st.cursorByte > 0 {
+		st.cursorByte = text.PrevCluster(st.lines[st.cursorY], st.cursorByte)
 
 		return
 	}
 
 	if st.cursorY > 0 {
 		st.cursorY--
-		st.cursorX = len([]rune(st.lines[st.cursorY]))
+		st.cursorByte = len(st.lines[st.cursorY])
 	}
 }
 
@@ -424,16 +416,16 @@ func moveLeft(st *appState) {
 func moveRight(st *appState) {
 	ensureCursor(st)
 
-	lineLen := len([]rune(st.lines[st.cursorY]))
-	if st.cursorX < lineLen {
-		st.cursorX++
+	lineLen := len(st.lines[st.cursorY])
+	if st.cursorByte < lineLen {
+		st.cursorByte = text.NextCluster(st.lines[st.cursorY], st.cursorByte)
 
 		return
 	}
 
 	if st.cursorY+1 < len(st.lines) {
 		st.cursorY++
-		st.cursorX = 0
+		st.cursorByte = 0
 	}
 }
 
@@ -442,8 +434,9 @@ func moveUp(st *appState) {
 	ensureCursor(st)
 
 	if st.cursorY > 0 {
+		col := text.ColumnOf(st.lines[st.cursorY], st.cursorByte)
 		st.cursorY--
-		clampCursorX(st)
+		st.cursorByte = text.OffsetAtColumn(st.lines[st.cursorY], col)
 	}
 }
 
@@ -452,8 +445,9 @@ func moveDown(st *appState) {
 	ensureCursor(st)
 
 	if st.cursorY+1 < len(st.lines) {
+		col := text.ColumnOf(st.lines[st.cursorY], st.cursorByte)
 		st.cursorY++
-		clampCursorX(st)
+		st.cursorByte = text.OffsetAtColumn(st.lines[st.cursorY], col)
 	}
 }
 
@@ -461,18 +455,8 @@ func moveDown(st *appState) {
 func splitLine(st *appState) {
 	ensureCursor(st)
 
-	lineRunes := []rune(st.lines[st.cursorY])
-
-	if st.cursorX < 0 {
-		st.cursorX = 0
-	}
-
-	if st.cursorX > len(lineRunes) {
-		st.cursorX = len(lineRunes)
-	}
-
-	left := string(lineRunes[:st.cursorX])
-	right := string(lineRunes[st.cursorX:])
+	line := st.lines[st.cursorY]
+	left, right := line[:st.cursorByte], line[st.cursorByte:]
 
 	st.lines[st.cursorY] = left
 	insertAt := st.cursorY + 1
@@ -482,21 +466,15 @@ func splitLine(st *appState) {
 	st.lines[insertAt] = right
 
 	st.cursorY++
-	st.cursorX = 0
+	st.cursorByte = 0
 }
 
 // backspace deletes the character before the cursor.
 func backspace(st *appState) {
 	ensureCursor(st)
 
-	if st.cursorX > 0 {
-		lineRunes := []rune(st.lines[st.cursorY])
-		lineRunes = append(
-			lineRunes[:st.cursorX-1],
-			lineRunes[st.cursorX:]...,
-		)
-		st.lines[st.cursorY] = string(lineRunes)
-		st.cursorX--
+	if st.cursorByte > 0 {
+		st.lines[st.cursorY], st.cursorByte = text.DeletePrevCluster(st.lines[st.cursorY], st.cursorByte)
 
 		return
 	}
@@ -507,13 +485,13 @@ func backspace(st *appState) {
 
 	prev := st.lines[st.cursorY-1]
 	curr := st.lines[st.cursorY]
-	prevLen := len([]rune(prev))
+	prevLen := len(prev)
 
 	st.lines[st.cursorY-1] = prev + curr
 	st.lines = append(st.lines[:st.cursorY], st.lines[st.cursorY+1:]...)
 
 	st.cursorY--
-	st.cursorX = prevLen
+	st.cursorByte = text.CeilCluster(st.lines[st.cursorY], prevLen)
 }
 
 // ensureCursor ensures the cursor position is valid.
@@ -530,55 +508,23 @@ func ensureCursor(st *appState) {
 		st.cursorY = len(st.lines) - 1
 	}
 
-	clampCursorX(st)
+	clampCursorByte(st)
 }
 
-// clampCursorX ensures cursorX is within the current line bounds.
-func clampCursorX(st *appState) {
-	lineLen := len([]rune(st.lines[st.cursorY]))
-
-	if st.cursorX < 0 {
-		st.cursorX = 0
-	}
-
-	if st.cursorX > lineLen {
-		st.cursorX = lineLen
-	}
+// clampCursorByte ensures cursorByte is within the current line bounds.
+func clampCursorByte(st *appState) {
+	st.cursorByte = text.ClampCluster(st.lines[st.cursorY], st.cursorByte)
 }
 
 // truncate returns a string truncated to max display width.
 func truncate(s string, w int) string {
-	if w <= 0 {
-		return ""
-	}
-
-	width := 0
-
-	runes := []rune(s)
-	for i, r := range runes {
-		rw := rovel.RuneWidth(r)
-		if width+rw > w {
-			return string(runes[:i])
-		}
-
-		width += rw
-	}
-
-	return s
+	return text.Truncate(s, w, false)
 }
 
 // padRight pads a string with spaces to the given display width.
 func padRight(s string, w int) string {
-	width := 0
-	for _, r := range s {
-		width += rovel.RuneWidth(r)
-	}
-
-	if width >= w {
-		return truncate(s, w)
-	}
-
-	return s + strings.Repeat(" ", w-width)
+	s = truncate(s, w)
+	return s + strings.Repeat(" ", max(0, w-text.Width(s)))
 }
 
 // buildFormPane creates the form pane with name/email fields and submit button.

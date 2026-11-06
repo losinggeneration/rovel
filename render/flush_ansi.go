@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"unicode/utf8"
 
 	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/style"
@@ -154,6 +153,20 @@ func (f *ANSIFlusher) FlushRuns(back, front *Buffer, runs []Run) error {
 			return err
 		}
 
+		// Clear displaced wide glyphs before writing overlapping replacements.
+		// Terminals may widen a base only when its variation selector arrives;
+		// overwriting the old continuation then can erase the new glyph.
+		// DiffRuns includes both cells of old and new wide glyphs in the run.
+		for col := run.X0; col < run.X1; col++ {
+			old, next := front.At(col, y), back.At(col, y)
+			if (old.Wide || old.WideCont) && (old.Wide != next.Wide || old.WideCont != next.WideCont) {
+				if _, err := fmt.Fprintf(f.w, "\x1b[%dX", run.X1-run.X0); err != nil {
+					return err
+				}
+				break
+			}
+		}
+
 		for x < run.X1 {
 			c := *back.At(x, y)
 
@@ -174,7 +187,7 @@ func (f *ANSIFlusher) FlushRuns(back, front *Buffer, runs []Run) error {
 				f.hasStyle = true
 			}
 
-			err := f.emitRune(c.R)
+			_, err := f.w.WriteString(c.Text())
 			if err != nil {
 				return err
 			}
@@ -426,19 +439,6 @@ func (f *ANSIFlusher) emitSGR(s style.Style) error {
 	}
 
 	return emitSGRParams(f.w, params)
-}
-
-func (f *ANSIFlusher) emitRune(r rune) error {
-	if r == 0 {
-		r = ' '
-	}
-
-	var buf [utf8.UTFMax]byte
-
-	n := utf8.EncodeRune(buf[:], r)
-	_, err := f.w.Write(buf[:n])
-
-	return err
 }
 
 func (f *ANSIFlusher) Raw(y, x int, s string) error {

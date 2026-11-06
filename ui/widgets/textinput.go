@@ -1,6 +1,8 @@
 package widgets
 
 import (
+	"strings"
+
 	"github.com/losinggeneration/rovel"
 	"github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/geom"
@@ -53,8 +55,10 @@ func NewTextInputOpts(opts TextInputOpts) *TextInput {
 	}
 }
 
+// SetText preserves graphemes, removes terminal controls, and moves the cursor
+// to the end. Editing and deletion operate on extended grapheme boundaries.
 func (t *TextInput) SetText(ctx *rovel.Ctx, s string) {
-	t.text = text.Sanitize(s)
+	t.text = sanitizeSingleLine(s)
 	t.cursor = len(t.text)
 	t.cursor = text.ClampCluster(t.text, t.cursor)
 	t.updateScroll()
@@ -147,25 +151,14 @@ func (t *TextInput) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
 			st = resolveStyle(t.stNormal, ctx.Theme.Base)
 		}
 
-		// Paint the cluster rune-by-rune. For some clusters (e.g. flags), this
-		// allows terminals to render ligatures across cells.
 		cluster := t.text[byteOff:next]
-		for _, r := range cluster {
-			rw := rovel.RuneWidth(r)
-			if rw <= 0 {
-				continue
-			}
-
-			if availableW < rw {
-				availableW = 0
-
-				break
-			}
-
-			cd.SetCell(x, y, r, st)
-			x += rw
-			availableW -= rw
+		w := text.Width(cluster)
+		if w > availableW {
+			break
 		}
+		d.DrawText(rovel.Point{X: x, Y: y}, cluster, st)
+		x += w
+		availableW -= w
 
 		byteOff = next
 	}
@@ -234,7 +227,7 @@ func (t *TextInput) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 		t.cursor = text.ClampCluster(t.text, t.cursor)
 		t.text = t.text[:t.cursor] + insert + t.text[t.cursor:]
 		t.cursor += len(insert)
-		t.cursor = text.ClampCluster(t.text, t.cursor)
+		t.cursor = text.CeilCluster(t.text, t.cursor)
 		t.anchor = -1
 		t.updateScroll()
 		ctx.Invalidate(t.rect)
@@ -380,7 +373,7 @@ func (t *TextInput) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 		return false
 	}
 
-	insert := text.Sanitize(e.Text)
+	insert := sanitizeSingleLine(e.Text)
 	if insert == "" {
 		return true
 	}
@@ -388,7 +381,7 @@ func (t *TextInput) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 	t.cursor = text.ClampCluster(t.text, t.cursor)
 	t.text = t.text[:t.cursor] + insert + t.text[t.cursor:]
 	t.cursor += len(insert)
-	t.cursor = text.ClampCluster(t.text, t.cursor)
+	t.cursor = text.CeilCluster(t.text, t.cursor)
 	t.updateScroll()
 	ctx.Invalidate(t.rect)
 
@@ -453,4 +446,13 @@ func (t *TextInput) updateScroll() {
 	if t.scrollX < 0 {
 		t.scrollX = 0
 	}
+}
+
+func sanitizeSingleLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return -1
+		}
+		return r
+	}, text.Sanitize(s))
 }

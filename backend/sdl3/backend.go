@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"unicode/utf8"
+
 	"github.com/Zyko0/go-sdl3/bin/binsdl"
 	"github.com/Zyko0/go-sdl3/bin/binttf"
 	"github.com/Zyko0/go-sdl3/sdl"
@@ -16,8 +18,9 @@ import (
 	"github.com/losinggeneration/rovel/backend/cellsurface"
 	tevent "github.com/losinggeneration/rovel/event"
 	"github.com/losinggeneration/rovel/geom"
-	"github.com/losinggeneration/rovel/render"
 	"github.com/losinggeneration/rovel/style"
+	"github.com/losinggeneration/rovel/text"
+	"github.com/rivo/uniseg"
 )
 
 // SDL3_ttf font style flag values. The Zyko0 binding does not export
@@ -293,8 +296,10 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 			// spaces glyphs by the font's advances, so bold and fallback
 			// glyphs push the rest of the run out of its cells.
 			x := run.X
-			for _, r := range run.Text {
-				span := max(1, render.RuneWidth(r))
+			clusters := uniseg.NewGraphemes(run.Text)
+			for clusters.Next() {
+				cluster := clusters.Str()
+				span := max(1, text.Width(cluster))
 				cell := metrics.CellRect(x, y)
 				cell.W = span * metrics.CellWidth
 				x += span
@@ -303,11 +308,11 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 					return err
 				}
 
-				if r == ' ' && run.Attr&style.AttrUnderline == 0 {
+				if cluster == " " && run.Attr&style.AttrUnderline == 0 {
 					continue
 				}
 
-				if err := b.drawCell(r, cell, run); err != nil {
+				if err := b.drawCell(cluster, cell, run); err != nil {
 					return err
 				}
 			}
@@ -325,8 +330,9 @@ func (b *Backend) fillRect(r cellsurface.PixelRect, c style.RGBA) error {
 	return b.renderer.RenderFillRect(&sdl.FRect{X: float32(r.X), Y: float32(r.Y), W: float32(r.W), H: float32(r.H)})
 }
 
-func (b *Backend) drawCell(r rune, cell cellsurface.PixelRect, run cellsurface.ResolvedGlyphRun) error {
-	if shapes, ok := cellsurface.CellShapes(r, cell); ok {
+func (b *Backend) drawCell(cluster string, cell cellsurface.PixelRect, run cellsurface.ResolvedGlyphRun) error {
+	r, n := utf8.DecodeRuneInString(cluster)
+	if shapes, ok := cellsurface.CellShapes(r, cell); ok && n == len(cluster) {
 		for _, s := range shapes {
 			if err := b.fillRect(s.PixelRect, s.Color(run.FG, run.BG)); err != nil {
 				return err
@@ -336,7 +342,7 @@ func (b *Backend) drawCell(r rune, cell cellsurface.PixelRect, run cellsurface.R
 		return nil
 	}
 
-	g, err := b.glyph(r, run.Attr, run.FG)
+	g, err := b.glyph(cluster, run.Attr, run.FG)
 	if err != nil {
 		return err
 	}
@@ -350,7 +356,7 @@ func (b *Backend) drawCell(r rune, cell cellsurface.PixelRect, run cellsurface.R
 }
 
 type glyphKey struct {
-	r    rune
+	text string
 	attr style.AttrMask
 	fg   style.RGBA
 }
@@ -360,14 +366,13 @@ type glyphTexture struct {
 	w, h, advance int
 }
 
-// glyph returns the cached texture for r. The surface comes from SDL_ttf
-// rendering r as one-rune text, so it already includes the left bearing and
-// only needs centering by advance.
+// glyph returns the cached texture for a complete grapheme.
+// Glyph availability and shaping depend on the selected font and SDL_ttf.
 //
-// NOTE: unbounded cache, one texture per rune/style/color seen. Add LRU
+// NOTE: unbounded cache, one texture per grapheme/style/color seen. Add LRU
 // eviction if long sessions with many colors bloat VRAM.
-func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
-	key := glyphKey{r: r, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}
+func (b *Backend) glyph(cluster string, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
+	key := glyphKey{text: cluster, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}
 	if g, ok := b.glyphs[key]; ok {
 		return g, nil
 	}
@@ -379,7 +384,7 @@ func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTextur
 
 	font.SetStyle(flags)
 
-	surface, err := font.RenderGlyphBlended(r, sdlColor(fg))
+	surface, err := font.RenderTextBlended(cluster, sdlColor(fg))
 	if err != nil {
 		return glyphTexture{}, err
 	}
@@ -391,9 +396,6 @@ func (b *Backend) glyph(r rune, attr style.AttrMask, fg style.RGBA) (glyphTextur
 	}
 
 	g := glyphTexture{tex: tex, w: int(surface.W), h: int(surface.H), advance: int(surface.W)}
-	if gm, err := font.GlyphMetrics(uint32(r)); err == nil {
-		g.advance = int(gm.Advance)
-	}
 
 	b.glyphs[key] = g
 

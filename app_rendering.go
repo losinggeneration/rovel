@@ -146,6 +146,7 @@ func (p *cellFramePresenter) cellFrameFor(f *cellFrame) backend.CellFrame {
 			cell := f.backBuf.At(x, y)
 			p.cells[y*f.size.W+x] = backend.FrameCell{
 				R:        cell.R,
+				Suffix:   cell.Suffix,
 				Style:    cell.Style,
 				Wide:     cell.Wide,
 				WideCont: cell.WideCont,
