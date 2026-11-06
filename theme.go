@@ -245,6 +245,16 @@ type InputOpts struct {
 
 // AppOpts holds application options.
 type AppOpts struct {
+	// BeforeEvent runs on the app loop before key resolution, overlay routing,
+	// or view handling, serialized with Post callbacks. Return true to consume
+	// input, false to continue exactly once. It sees backend/render-region mouse
+	// coordinates before scroll transforms and drag enrichment. It may mutate
+	// views, focus or overlays using ctx; dirty layout is refreshed on continuation.
+	// Resize and terminal replies are runtime notifications, not filtered input.
+	// Consuming a release also ends capture (click history is kept). Do not
+	// redispatch or retain ctx.
+	BeforeEvent func(Event, *Ctx) bool
+
 	// WheelScrollLines configures lines per notch. Nil retains the widget's
 	// legacy step; zero enables automatic acceleration. Alt multiplies by five.
 	WheelScrollLines *int

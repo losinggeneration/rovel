@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/losinggeneration/rovel/action"
 	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/backend/headless"
 	"github.com/losinggeneration/rovel/backend/memory"
@@ -1813,5 +1814,118 @@ func TestOverlaySetRootPreservesIdentityAndModalFocus(t *testing.T) {
 	}
 	if app.hitTest(next, 3, 2) != next {
 		t.Fatal("new content cannot be hit tested")
+	}
+}
+
+type interceptView struct {
+	*testView
+	before   func(MouseEvent, *Ctx) bool
+	received []MouseEvent
+}
+
+func (v *interceptView) BeforeMouse(e MouseEvent, ctx *Ctx) bool {
+	if v.before != nil {
+		return v.before(e, ctx)
+	}
+	return false
+}
+func (v *interceptView) Handle(e Event, ctx *Ctx) bool {
+	if me, ok := e.(MouseEvent); ok {
+		v.received = append(v.received, me)
+	}
+	return true
+}
+func TestMouseInterceptionRaiseConsumeAndCapture(t *testing.T) {
+	app, _ := New(AppOpts{})
+	app.size = geom.Size{W: 30, H: 10}
+	app.SetRoot(newTestView(false))
+	app.layout()
+	child := &interceptView{testView: newTestView(true)}
+	parent := &interceptView{testView: newTestView(false)}
+	parent.children = []View{child}
+	o := app.ShowOverlay(OverlayOpts{Root: parent, Place: testPlacement{geom.Rect{W: 15, H: 5}}})
+	app.ShowOverlay(OverlayOpts{Root: newTestView(false), Place: testPlacement{geom.Rect{X: 20, W: 5, H: 5}}})
+	child.Layout(parent.Rect())
+	app.updateBounds()
+	calls := 0
+	consume := false
+	parent.before = func(e MouseEvent, ctx *Ctx) bool {
+		calls++
+		if e.Action == event.MousePress {
+			app.RaiseOverlay(o.ID())
+		}
+		return consume
+	}
+	press := MouseEvent{X: 2, Y: 2, Action: event.MousePress, Button: event.MouseButtonLeft}
+	app.handleEvent(press)
+	if calls != 1 || len(child.received) != 1 || app.mouse.grab != child || app.overlays.TopOverlay() != o {
+		t.Fatal("raise/continue did not deliver once to descendant")
+	}
+	app.handleEvent(MouseEvent{X: 29, Y: 9, Action: event.MouseDrag, Button: event.MouseButtonLeft})
+	app.handleEvent(MouseEvent{X: 29, Y: 9, Action: event.MouseRelease, Button: event.MouseButtonLeft})
+	if calls != 3 || len(child.received) != 3 || app.mouse.grab != nil {
+		t.Fatal("capture path lost outside original bounds")
+	}
+	consume = true
+	app.handleEvent(press)
+	if calls != 4 || len(child.received) != 3 || app.mouse.grab != nil {
+		t.Fatal("consumed press reached child or captured it")
+	}
+	consume = false
+	parent.before = func(e MouseEvent, ctx *Ctx) bool { parent.children = nil; ctx.InvalidateLayout(); return false }
+	app.handleEvent(press)
+	if len(child.received) != 3 || app.mouse.grab != nil {
+		t.Fatal("dispatch reached removed child")
+	}
+}
+
+func TestBeforeEventPreemptsOverlaySemanticActions(t *testing.T) {
+	filters, resolves := 0, 0
+	app, _ := New(AppOpts{BeforeEvent: func(e Event, ctx *Ctx) bool { filters++; return true }, ResolveAction: func(e KeyEvent, v View) (action.Action, bool) { resolves++; return action.Cancel, true }})
+	app.size = geom.Size{W: 20, H: 5}
+	app.SetRoot(newTestView(true))
+	app.layout()
+	o := app.ShowOverlay(OverlayOpts{Root: newTestView(true), Modal: true, Place: testPlacement{geom.Rect{W: 10, H: 5}}})
+	app.handleEvent(KeyEvent{Key: event.KeyEsc})
+	if filters != 1 || resolves != 0 || app.overlays.TopOverlay() != o {
+		t.Fatal("filter did not preempt resolver/modal dispatch")
+	}
+}
+
+func TestInterceptionRespectsOverlappingAndModalWindows(t *testing.T) {
+	app, _ := New(AppOpts{})
+	app.size = geom.Size{W: 20, H: 10}
+	main := &interceptView{testView: newTestView(false)}
+	app.SetRoot(main)
+	app.layout()
+	lower := &interceptView{testView: newTestView(false)}
+	upper := &interceptView{testView: newTestView(false)}
+	app.ShowOverlay(OverlayOpts{Root: lower, Place: testPlacement{geom.Rect{W: 10, H: 5}}})
+	app.ShowOverlay(OverlayOpts{Root: upper, Modal: true, Place: testPlacement{geom.Rect{X: 2, Y: 1, W: 10, H: 5}}})
+	app.handleEvent(MouseEvent{X: 3, Y: 2, Action: event.MousePress, Button: event.MouseButtonLeft})
+	app.handleEvent(MouseEvent{X: 3, Y: 2, Action: event.MouseRelease, Button: event.MouseButtonLeft})
+	app.handleEvent(MouseEvent{X: 0, Y: 0, Action: event.MousePress, Button: event.MouseButtonLeft})
+	if len(upper.received) != 2 || len(lower.received) != 0 || len(main.received) != 0 {
+		t.Fatal("modal isolation changed")
+	}
+}
+
+func TestBeforeEventConsumedReleaseEndsCaptureKeepsClicks(t *testing.T) {
+	app, _ := New(AppOpts{BeforeEvent: func(e Event, _ *Ctx) bool {
+		me, ok := e.(MouseEvent)
+		return ok && me.Action == event.MouseRelease
+	}})
+	root := newCountingRoot()
+	app.SetRoot(root)
+	app.layout()
+	press := MouseEvent{Button: MouseButtonLeft, Action: event.MousePress, X: 0, Y: 0}
+	app.handleEvent(press)
+	app.mouse.lastClickTime, app.mouse.lastClickButton = time.Now(), MouseButtonLeft
+	app.handleEvent(MouseEvent{Button: MouseButtonLeft, Action: event.MouseRelease})
+	if app.mouse.grab != nil || app.mouse.pressButton != event.MouseButtonNone || app.mouse.dragging {
+		t.Fatalf("capture survived consumed release: %+v", app.mouse)
+	}
+	if app.mouse.lastClickTime.IsZero() || app.mouse.clickCount == 0 {
+		t.Fatal("consumed release erased click history")
 	}
 }

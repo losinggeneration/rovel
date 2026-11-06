@@ -99,3 +99,18 @@ type Ctx struct {
 	// DismissOverlayByID removes a specific overlay by ID. Nil if not available.
 	DismissOverlayByID func(id ID) *Overlay
 }
+
+// MouseInterceptor observes mouse delivery from root toward the hit target
+// (including the target), before Handle and implicit capture. Return true to
+// consume, false to continue exactly once. Capture drag/release follows the
+// same ancestor path even outside bounds. Coordinates are root-relative;
+// opaque containers such as ScrollView own subsequent content transforms and
+// delegation, so ancestors above them see unscrolled coordinates. Offsets in
+// Layout are already root-relative and require no extra transformation.
+// Runs on the app loop. Raising overlays and property updates are allowed;
+// structural removal cancels delivery if the selected target is unmounted.
+// Continuation retains the original target, never re-hit-tests after raising.
+// Do not call Handle yourself or retain ctx.
+type MouseInterceptor interface {
+	BeforeMouse(MouseEvent, *Ctx) bool
+}

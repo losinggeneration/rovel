@@ -1017,6 +1017,15 @@ func (a *App) compactEventBatch(batch []Event) []Event {
 
 // handleEvent processes a single event.
 func (a *App) handleEvent(e Event) {
+	switch e.(type) {
+	case KeyEvent, MouseEvent, PasteEvent, ClipboardResponseEvent:
+		if a.opts.BeforeEvent != nil && a.opts.BeforeEvent(e, a.mkCtx()) {
+			if me, ok := e.(MouseEvent); ok && me.Action == event.MouseRelease {
+				a.releaseCapture()
+			}
+			return
+		}
+	}
 	if a.layoutDirty {
 		a.layout()
 	}
@@ -1276,7 +1285,7 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 	// Implicit grab: drags and release go to the pressed target even when
 	// the pointer has left its rect.
 	if a.mouse.grab != nil && (e.Action == event.MouseDrag || e.Action == event.MouseRelease) {
-		a.mouse.grab.Handle(e, ctx)
+		a.deliverMouse(e, a.mouse.grab, ctx, false)
 
 		if e.Action == event.MouseRelease {
 			a.mouse.grab = nil
@@ -1287,8 +1296,7 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 
 	// Check overlays first
 	if target, blocked := a.overlays.overlayHitTest(e.X, e.Y); target != nil {
-		a.tryGrab(e, target)
-		if target.Handle(e, ctx) || !isWheelMouseEvent(e) {
+		if a.deliverMouse(e, target, ctx, true) || !isWheelMouseEvent(e) {
 			return
 		}
 	} else if blocked && !isWheelMouseEvent(e) {
@@ -1296,8 +1304,7 @@ func (a *App) handleMouseEvent(e MouseEvent) {
 	}
 
 	if target := a.hitTest(a.root, e.X, e.Y); target != nil {
-		a.tryGrab(e, target)
-		target.Handle(e, ctx)
+		a.deliverMouse(e, target, ctx, true)
 	}
 }
 
@@ -1318,6 +1325,35 @@ func (a *App) dropUnmountedGrab() {
 			a.releaseCapture()
 		}
 	}
+}
+
+// deliverMouse keeps a stable target while ancestors observe or consume.
+func (a *App) deliverMouse(e MouseEvent, target View, ctx *Ctx, grab bool) bool {
+	path := a.ancestorIDs(target.ID())
+	slices.Reverse(path)
+	path = append(path, target.ID())
+	for _, id := range path {
+		entry := a.nodes[id]
+		if entry == nil {
+			return true
+		}
+		if interceptor, ok := entry.view.(MouseInterceptor); ok {
+			consumed := interceptor.BeforeMouse(e, ctx)
+			if a.layoutDirty {
+				a.layout()
+			}
+			if consumed {
+				return true
+			}
+			if current := a.nodes[target.ID()]; current == nil || current.view != target {
+				return true
+			}
+		}
+	}
+	if grab {
+		a.tryGrab(e, target)
+	}
+	return target.Handle(e, ctx)
 }
 
 // tryGrab records the implicit grab target for a press. Wheel buttons are

@@ -708,3 +708,94 @@ func TestIntegration_GraphemeFramesAndTerminal(t *testing.T) {
 		})
 	}
 }
+
+type coordinateView struct {
+	*integrationView
+	events chan event.MouseEvent
+}
+
+func (v *coordinateView) MinSize() geom.Size { return geom.Size{W: 1, H: 30} }
+func (v *coordinateView) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
+	if me, ok := e.(event.MouseEvent); ok {
+		v.events <- me
+		return true
+	}
+	return false
+}
+
+type observingRoot struct {
+	rovel.View
+	seen chan event.MouseEvent
+}
+
+func (v *observingRoot) Children() []rovel.View { return []rovel.View{v.View} }
+func (v *observingRoot) ID() rovel.ID           { return 987654321 }
+func (v *observingRoot) BeforeMouse(e event.MouseEvent, ctx *rovel.Ctx) bool {
+	v.seen <- e
+	return false
+}
+func TestIntegration_AppLoopFilterAndScrolledCoordinates(t *testing.T) {
+	be := memory.New(geom.Size{W: 20, H: 8})
+	phase := 0
+	filtered := make(chan int, 1)
+	app, err := rovel.New(rovel.AppOpts{Backend: be, BeforeEvent: func(e rovel.Event, ctx *rovel.Ctx) bool {
+		if _, ok := e.(event.KeyEvent); ok {
+			filtered <- phase
+			return true
+		}
+		return false
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &coordinateView{integrationView: newIntView(false), events: make(chan event.MouseEvent, 3)}
+	scroll := widgets.NewScrollView(widgets.ScrollViewOpts{Child: leaf, Scrollbar: widgets.ScrollbarHidden})
+	scroll.ScrollTo(nil, 5)
+	padding := layout.NewPadding(scroll)
+	padding.SetInsets(nil, 2, 1, 2, 1)
+	root := &observingRoot{View: padding, seen: make(chan event.MouseEvent, 3)}
+	app.SetRoot(root)
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = app.Restore() }()
+	if err := app.Post(func(ctx *rovel.Ctx) { phase = 7 }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+	defer func() {
+		app.Quit()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	be.SendEvent(event.KeyEvent{Key: event.KeyRune, Rune: 'q'})
+	select {
+	case got := <-filtered:
+		if got != 7 {
+			t.Fatal("filter ran before post")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("filter not called")
+	}
+	for _, me := range []event.MouseEvent{{X: 3, Y: 2, Action: event.MousePress, Button: event.MouseButtonLeft}, {X: 25, Y: 12, Action: event.MouseDrag, Button: event.MouseButtonLeft}, {X: 25, Y: 12, Action: event.MouseRelease, Button: event.MouseButtonLeft}} {
+		be.SendEvent(me)
+		select {
+		case got := <-root.seen:
+			if got.X != me.X || got.Y != me.Y {
+				t.Fatal("ancestor coordinates transformed")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("ancestor not called")
+		}
+		select {
+		case got := <-leaf.events:
+			if got.X != me.X || got.Y != me.Y+5 {
+				t.Fatalf("content transform: %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("leaf not called")
+		}
+	}
+}
