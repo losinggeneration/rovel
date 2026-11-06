@@ -131,7 +131,7 @@ func main() {
 	// Create widgets
 	state.themeSelector = widgets.NewLabel("")
 	state.capabilityLabel = widgets.NewLabel("")
-	state.updateLabels()
+	state.updateLabels(nil)
 
 	ti := widgets.NewTextInput()
 	ti.SetText(nil, state.inputText)
@@ -233,7 +233,7 @@ func main() {
 	app.SetRoot(root)
 
 	// Request focus on the theme selector
-	if err := app.Post(func(ctx *rovel.UpdateCtx) {
+	if err := app.Post(func(ctx *rovel.Ctx) {
 		if ctx.RequestFocus != nil && themeSelector != nil {
 			ctx.RequestFocus(themeSelector.ID())
 		}
@@ -413,10 +413,10 @@ func (s *appState) switchTheme(ctx *rovel.Ctx, index int) {
 	s.updateButtonStyles()
 
 	// Update theme labels
-	s.updateLabels()
+	s.updateLabels(ctx)
 
 	// Switch theme via App.Post to ensure it's updated on the app goroutine
-	err := s.app.Post(func(updateCtx *rovel.UpdateCtx) {
+	err := s.app.Post(func(*rovel.Ctx) {
 		s.app.SetTheme(s.themes[index].theme)
 	})
 	if err != nil {
@@ -429,9 +429,10 @@ func (s *appState) switchTheme(ctx *rovel.Ctx, index int) {
 	}
 }
 
-func (s *appState) updateLabels() {
+// updateLabels refreshes the labels; ctx is nil before mounting.
+func (s *appState) updateLabels(ctx *rovel.Ctx) {
 	// Update theme selector
-	s.themeSelector.SetText(nil, "Theme: "+s.themes[s.currentThemeIndex].name)
+	s.themeSelector.SetText(ctx, "Theme: "+s.themes[s.currentThemeIndex].name)
 
 	// Update capability label
 	var capText string
@@ -445,7 +446,7 @@ func (s *appState) updateLabels() {
 		capText = "Monochrome"
 	}
 
-	s.capabilityLabel.SetText(nil, "Capability: "+capText)
+	s.capabilityLabel.SetText(ctx, "Capability: "+capText)
 }
 
 // statusWrapper paints a background color for status messages

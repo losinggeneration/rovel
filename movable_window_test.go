@@ -222,7 +222,7 @@ func runWindowApp(t *testing.T, screen geom.Size, winRect geom.Rect) (be *memory
 	place = &overlay.Floating{Rect: winRect}
 	win := newWindowView("WIN", place).withResizeHandles(geom.Size{W: 6, H: 3})
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.ShowOverlay(rovel.OverlayOpts{Root: win, Place: place})
 	})
 	if err != nil {
@@ -450,7 +450,7 @@ func TestMovableWindow_DismissDuringDragDropsGrab(t *testing.T) {
 
 	place := &overlay.Floating{Rect: geom.Rect{X: 2, Y: 2, W: 10, H: 5}}
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.ShowOverlay(rovel.OverlayOpts{Root: newWindowView("WIN", place), Place: place})
 	})
 	if err != nil {
@@ -482,7 +482,7 @@ func TestMovableWindow_DismissDuringDragDropsGrab(t *testing.T) {
 	// Now dismiss the overlay mid-drag, with the button still held.
 	dismissed := make(chan struct{})
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.DismissOverlay()
 		close(dismissed)
 	})
@@ -525,7 +525,7 @@ func showWindowAt(t *testing.T, app *rovel.App, title string, rect geom.Rect) (*
 	win := newWindowView(title, place)
 	idCh := make(chan rovel.ID, 1)
 
-	err := app.Post(func(ctx *rovel.UpdateCtx) {
+	err := app.Post(func(ctx *rovel.Ctx) {
 		o := ctx.ShowOverlay(rovel.OverlayOpts{Root: win, Place: place})
 		win.titleBar.raiseID = o.ID()
 		idCh <- o.ID()
@@ -587,7 +587,7 @@ func TestMovableWindow_RaiseOnClick(t *testing.T) {
 	back := newWindowView("BACK", backPlace)
 	backIDCh := make(chan rovel.ID, 1)
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		o := ctx.ShowOverlay(rovel.OverlayOpts{Root: back, Place: backPlace, OnDismiss: func() { dismissals.Add(1) }})
 		back.titleBar.raiseID = o.ID()
 		backIDCh <- o.ID()
@@ -677,7 +677,7 @@ func TestMovableWindow_ModalBlocksAfterRaise(t *testing.T) {
 	lowModalPlace := &overlay.Floating{Rect: geom.Rect{X: 4, Y: 4, W: 10, H: 3}}
 	lowModal := newWindowView("MDLA", lowModalPlace)
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.ShowOverlay(rovel.OverlayOpts{Root: lowModal, Place: lowModalPlace, Modal: true})
 	})
 	if err != nil {
@@ -688,7 +688,7 @@ func TestMovableWindow_ModalBlocksAfterRaise(t *testing.T) {
 	modalPlace := &overlay.Floating{Rect: geom.Rect{X: 28, Y: 8, W: 10, H: 3}}
 	modal := newWindowView("MODL", modalPlace)
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.ShowOverlay(rovel.OverlayOpts{Root: modal, Place: modalPlace, Modal: true})
 	})
 	if err != nil {
@@ -716,7 +716,7 @@ func TestMovableWindow_ModalBlocksAfterRaise(t *testing.T) {
 	// modal, so keys still route to the modal.
 	backID := recvID(t, backIDCh)
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		ctx.RaiseOverlay(backID)
 	})
 	if err != nil {

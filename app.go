@@ -12,7 +12,7 @@
 //	go func() {
 //		result := fetchData()
 //
-//		_ = app.Post(func(ctx *rovel.UpdateCtx) {
+//		_ = app.Post(func(ctx *rovel.Ctx) {
 //			model.items = append(model.items, result)
 //			ctx.Invalidate(list.Rect())
 //		})
@@ -20,12 +20,12 @@
 //
 // For repaint-only work, PostInvalidate and PostInvalidateAll provide a small
 // goroutine-safe convenience layer. Posted callbacks can also manipulate
-// overlays through UpdateCtx:
+// overlays through Ctx:
 //
 //	go func() {
 //		time.Sleep(time.Second)
 //
-//		_ = app.Post(func(ctx *rovel.UpdateCtx) {
+//		_ = app.Post(func(ctx *rovel.Ctx) {
 //			ctx.ShowOverlay(OverlayOpts{
 //				Root:  dialog,
 //				Modal: true,
@@ -89,7 +89,7 @@ type App struct {
 	signalCh <-chan backend.LifecycleSignal
 
 	postMu    sync.Mutex
-	postQueue []func(*UpdateCtx)
+	postQueue []func(*Ctx)
 
 	wakeCh chan struct{}
 
@@ -174,7 +174,7 @@ func New(opts AppOpts) (*App, error) {
 		nodes:       make(map[ID]*nodeEntry),
 		scopeMemory: make(map[ID]*scopeState),
 		eventCh:     make(chan Event, 256),
-		postQueue:   make([]func(*UpdateCtx), 0, 64),
+		postQueue:   make([]func(*Ctx), 0, 64),
 		wakeCh:      make(chan struct{}, 1),
 		done:        make(chan struct{}),
 		errs:        errbuf.New(50),
@@ -361,7 +361,6 @@ func (a *App) Run() (err error) {
 	for a.running.Load() {
 		const maxPostsPerIteration = 64
 
-		ctx := a.mkUpdateCtx()
 		processedPosts := false
 
 		for range maxPostsPerIteration {
@@ -377,7 +376,7 @@ func (a *App) Run() (err error) {
 			a.postQueue = a.postQueue[1:]
 			a.postMu.Unlock()
 
-			fn(ctx)
+			fn(a.mkCtx())
 
 			processedPosts = true
 
@@ -591,8 +590,11 @@ func (a *App) Quit() {
 
 // Post schedules fn to run on the app loop.
 // It is safe to call from any goroutine, including before Run().
+// Acceptance only enqueues fn; Post never waits for its execution. Callbacks
+// execute serially with input handling, using the ordinary widget setter Ctx.
+// The context must not be retained after fn returns.
 // Returns ErrClosed if the app is shutting down or closed.
-func (a *App) Post(fn func(ctx *UpdateCtx)) error {
+func (a *App) Post(fn func(ctx *Ctx)) error {
 	if fn == nil {
 		return nil
 	}
@@ -624,9 +626,9 @@ func (a *App) Post(fn func(ctx *UpdateCtx)) error {
 // It is safe to call from any goroutine.
 // This is a convenience wrapper that avoids the need to write:
 //
-//	_ = app.Post(func(ctx *rovel.UpdateCtx) { ctx.Invalidate(r) })
+//	_ = app.Post(func(ctx *rovel.Ctx) { ctx.Invalidate(r) })
 func (a *App) PostInvalidate(r geom.Rect) error {
-	return a.Post(func(ctx *UpdateCtx) {
+	return a.Post(func(ctx *Ctx) {
 		ctx.Invalidate(r)
 	})
 }
@@ -635,9 +637,9 @@ func (a *App) PostInvalidate(r geom.Rect) error {
 // It is safe to call from any goroutine.
 // This is a convenience wrapper that avoids the need to write:
 //
-//	_ = app.Post(func(ctx *rovel.UpdateCtx) { ctx.InvalidateAll() })
+//	_ = app.Post(func(ctx *rovel.Ctx) { ctx.InvalidateAll() })
 func (a *App) PostInvalidateAll() error {
-	return a.Post(func(ctx *UpdateCtx) {
+	return a.Post(func(ctx *Ctx) {
 		ctx.InvalidateAll()
 	})
 }
@@ -1561,21 +1563,6 @@ func (a *App) mkCtx() *Ctx {
 	a.ctx.Mod = 0
 
 	return a.ctx
-}
-
-// mkUpdateCtx creates an update context for posted callbacks.
-func (a *App) mkUpdateCtx() *UpdateCtx {
-	return &UpdateCtx{
-		Invalidate:         func(r geom.Rect) { a.Invalidate(r) },
-		InvalidateAll:      func() { a.InvalidateAll() },
-		InvalidateLayout:   func() { a.InvalidateLayout() },
-		RequestFocus:       func(id ID) { a.setRequestFocus(id) },
-		Quit:               func() { a.Quit() },
-		ShowOverlay:        func(opts OverlayOpts) *Overlay { return a.ShowOverlay(opts) },
-		RaiseOverlay:       func(id ID) *Overlay { return a.RaiseOverlay(id) },
-		DismissOverlay:     func() *Overlay { return a.DismissOverlay() },
-		DismissOverlayByID: func(id ID) *Overlay { return a.DismissOverlayByID(id) },
-	}
 }
 
 // setRequestFocus requests focus for a view, using bounded invalidation when

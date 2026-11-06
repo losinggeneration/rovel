@@ -155,7 +155,7 @@ func TestDemo_MovableWindows(t *testing.T) {
 
 	for _, w := range []*window{notes, search} {
 		w := w
-		err := app.Post(func(ctx *rovel.UpdateCtx) {
+		err := app.Post(func(ctx *rovel.Ctx) {
 			o := ctx.ShowOverlay(rovel.OverlayOpts{Root: w, Place: w.place})
 			w.overlayID = o.ID()
 		})

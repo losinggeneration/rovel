@@ -40,7 +40,12 @@ type PreferredSizer interface {
 	PreferredSize() geom.Size
 }
 
-// Ctx provides context methods for views during Paint and Handle.
+// Ctx supplies the same mutation contract to Paint, Handle, and App.Post
+// callbacks. Mutate mounted views only on the app loop, using the supplied
+// context so setters can invalidate paint or layout. Do not retain Ctx after
+// the callback: it is reused by subsequent dispatches. A nil setter context is
+// for constructing or configuring unmounted views only and requests no repaint
+// or layout; it does not make concurrent mutation safe.
 type Ctx struct {
 	// Theme is the app-wide theme.
 	Theme Theme

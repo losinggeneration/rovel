@@ -245,7 +245,7 @@ func TestSignal_AppSuspendFromPost(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- app.Run() }()
 
-	if err := app.Post(func(ctx *UpdateCtx) {
+	if err := app.Post(func(ctx *Ctx) {
 		if err := app.Suspend(); err != nil {
 			t.Errorf("App.Suspend from post: %v", err)
 		}

@@ -364,14 +364,14 @@ func main() {
 	}
 
 	for _, w := range windows {
-		_ = app.Post(func(ctx *rovel.UpdateCtx) {
+		_ = app.Post(func(ctx *rovel.Ctx) {
 			o := ctx.ShowOverlay(rovel.OverlayOpts{Root: w, Place: w.place})
 			w.overlayID = o.ID()
 		})
 	}
 
 	// Focus the top window so it is usable immediately.
-	_ = app.Post(func(ctx *rovel.UpdateCtx) {
+	_ = app.Post(func(ctx *rovel.Ctx) {
 		ctx.RequestFocus(windows[len(windows)-1].input.ID())
 	})
 

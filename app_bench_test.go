@@ -39,7 +39,7 @@ func BenchmarkPostInvalidateBurst(b *testing.B) {
 		app.postQueue = nil
 		app.postMu.Unlock()
 
-		ctx := app.mkUpdateCtx()
+		ctx := app.mkCtx()
 		for _, fn := range queue {
 			fn(ctx)
 		}

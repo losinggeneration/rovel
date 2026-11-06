@@ -19,7 +19,7 @@ func TestPost_ErrClosed(t *testing.T) {
 	app, _ := New(AppOpts{})
 	app.setClosed()
 
-	err := app.Post(func(ctx *UpdateCtx) {})
+	err := app.Post(func(ctx *Ctx) {})
 	if !errors.Is(err, ErrClosed) {
 		t.Errorf("Post after closed: got %v, want ErrClosed", err)
 	}
@@ -43,7 +43,7 @@ func TestPost_CloseCheckAndEnqueueAreAtomic(t *testing.T) {
 
 	res := make(chan error, 1)
 	go func() {
-		res <- app.Post(func(*UpdateCtx) {})
+		res <- app.Post(func(*Ctx) {})
 	}()
 
 	// Spin until Post is holding closeMu as a reader (a write TryLock fails).
@@ -104,7 +104,7 @@ func TestPost_FromGoroutine(t *testing.T) {
 	go func() {
 		defer wg.Done()
 
-		err := app.Post(func(ctx *UpdateCtx) {
+		err := app.Post(func(ctx *Ctx) {
 			posted.Store(true)
 		})
 		if err != nil {
@@ -132,7 +132,7 @@ func TestPost_OrderingFIFO(t *testing.T) {
 	)
 
 	for i := range 5 {
-		if err := app.Post(func(ctx *UpdateCtx) {
+		if err := app.Post(func(ctx *Ctx) {
 			mu.Lock()
 			order = append(order, i)
 			mu.Unlock()
@@ -141,7 +141,7 @@ func TestPost_OrderingFIFO(t *testing.T) {
 		}
 	}
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 	app.postMu.Lock()
 
 	for _, fn := range app.postQueue {
@@ -166,8 +166,8 @@ func TestPost_NeverInline(t *testing.T) {
 
 	var innerExecuted atomic.Bool
 
-	if err := app.Post(func(ctx *UpdateCtx) {
-		if err := app.Post(func(ctx *UpdateCtx) {
+	if err := app.Post(func(ctx *Ctx) {
+		if err := app.Post(func(ctx *Ctx) {
 			innerExecuted.Store(true)
 		}); err != nil {
 			t.Errorf("inner Post failed: %v", err)
@@ -180,7 +180,7 @@ func TestPost_NeverInline(t *testing.T) {
 		t.Fatalf("outer Post failed: %v", err)
 	}
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 	app.postMu.Lock()
 
 	if len(app.postQueue) > 0 {
@@ -235,23 +235,6 @@ func TestCtx_Quit(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_Quit(t *testing.T) {
-	app, _ := New(AppOpts{})
-	app.running.Store(true)
-
-	ctx := app.mkUpdateCtx()
-
-	if ctx.Quit == nil {
-		t.Fatal("UpdateCtx.Quit is nil")
-	}
-
-	ctx.Quit()
-
-	if app.running.Load() {
-		t.Error("Quit did not set running to false")
-	}
-}
-
 func TestQuit_Idempotent(t *testing.T) {
 	app, _ := New(AppOpts{})
 	app.running.Store(true)
@@ -281,10 +264,10 @@ func TestQuit_FromClosedApp(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_Invalidate(t *testing.T) {
+func TestCtx_Invalidate(t *testing.T) {
 	app, _ := New(AppOpts{})
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	ctx.Invalidate(geom.Rect{X: 0, Y: 0, W: 10, H: 10})
 
@@ -293,11 +276,11 @@ func TestUpdateCtx_Invalidate(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_InvalidateAll(t *testing.T) {
+func TestCtx_InvalidateAll(t *testing.T) {
 	app, _ := New(AppOpts{})
 	app.size = geom.Size{W: 80, H: 24}
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	ctx.InvalidateAll()
 
@@ -311,10 +294,10 @@ func TestUpdateCtx_InvalidateAll(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_InvalidateLayout(t *testing.T) {
+func TestCtx_InvalidateLayout(t *testing.T) {
 	app, _ := New(AppOpts{})
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	ctx.InvalidateLayout()
 
@@ -323,13 +306,13 @@ func TestUpdateCtx_InvalidateLayout(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_RequestFocus(t *testing.T) {
+func TestCtx_RequestFocus(t *testing.T) {
 	app, _ := New(AppOpts{})
 	app.nodes[ID(1)] = &nodeEntry{id: ID(1), rect: geom.Rect{X: 0, Y: 0, W: 10, H: 1}}
 	app.nodes[ID(2)] = &nodeEntry{id: ID(2), rect: geom.Rect{X: 0, Y: 1, W: 10, H: 1}}
 	app.focusedID = ID(1)
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	ctx.RequestFocus(ID(2))
 
@@ -357,14 +340,14 @@ func TestPost_BoundedBatch(t *testing.T) {
 	var executedCount int32
 
 	for range 100 {
-		if err := app.Post(func(ctx *UpdateCtx) {
+		if err := app.Post(func(ctx *Ctx) {
 			atomic.AddInt32(&executedCount, 1)
 		}); err != nil {
 			t.Fatalf("Post failed: %v", err)
 		}
 	}
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	app.postMu.Lock()
 
@@ -592,33 +575,33 @@ func TestCompactEventBatch_NetsQueuedWheelBacklog(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_OverlayOperations(t *testing.T) {
+func TestCtx_OverlayOperations(t *testing.T) {
 	app, _ := New(AppOpts{})
 	app.running.Store(true)
 
-	ctx := app.mkUpdateCtx()
+	ctx := app.mkCtx()
 
 	// Test that overlay operations are wired up
 	if ctx.ShowOverlay == nil {
-		t.Fatal("UpdateCtx.ShowOverlay is nil")
+		t.Fatal("Ctx.ShowOverlay is nil")
 	}
 
 	if ctx.DismissOverlay == nil {
-		t.Fatal("UpdateCtx.DismissOverlay is nil")
+		t.Fatal("Ctx.DismissOverlay is nil")
 	}
 
 	if ctx.DismissOverlayByID == nil {
-		t.Fatal("UpdateCtx.DismissOverlayByID is nil")
+		t.Fatal("Ctx.DismissOverlayByID is nil")
 	}
 }
 
-func TestUpdateCtx_ShowOverlayViaPost(t *testing.T) {
+func TestCtx_ShowOverlayViaPost(t *testing.T) {
 	app, _ := New(AppOpts{})
 
 	var overlayShown bool
 	var overlayID ID
 
-	err := app.Post(func(ctx *UpdateCtx) {
+	err := app.Post(func(ctx *Ctx) {
 		o := ctx.ShowOverlay(OverlayOpts{
 			Root:  &testView{id: NewID(), focusable: true},
 			Modal: true,
@@ -636,13 +619,13 @@ func TestUpdateCtx_ShowOverlayViaPost(t *testing.T) {
 	// Execute the posted callback
 	app.postMu.Lock()
 	for _, fn := range app.postQueue {
-		fn(app.mkUpdateCtx())
+		fn(app.mkCtx())
 	}
 	app.postQueue = nil
 	app.postMu.Unlock()
 
 	if !overlayShown {
-		t.Error("overlay was not shown via UpdateCtx.ShowOverlay")
+		t.Error("overlay was not shown via Ctx.ShowOverlay")
 	}
 
 	if overlayID == 0 {
@@ -655,7 +638,7 @@ func TestUpdateCtx_ShowOverlayViaPost(t *testing.T) {
 	}
 }
 
-func TestUpdateCtx_DismissOverlayViaPost(t *testing.T) {
+func TestCtx_DismissOverlayViaPost(t *testing.T) {
 	app, _ := New(AppOpts{})
 
 	// First show an overlay via app directly
@@ -670,9 +653,9 @@ func TestUpdateCtx_DismissOverlayViaPost(t *testing.T) {
 		t.Fatalf("setup: expected 1 overlay, got %d", app.overlays.OverlayCount())
 	}
 
-	// Dismiss via UpdateCtx
+	// Dismiss via Ctx
 	var dismissed bool
-	err := app.Post(func(ctx *UpdateCtx) {
+	err := app.Post(func(ctx *Ctx) {
 		ctx.DismissOverlay()
 		dismissed = true
 	})
@@ -683,13 +666,13 @@ func TestUpdateCtx_DismissOverlayViaPost(t *testing.T) {
 	// Execute the posted callback
 	app.postMu.Lock()
 	for _, fn := range app.postQueue {
-		fn(app.mkUpdateCtx())
+		fn(app.mkCtx())
 	}
 	app.postQueue = nil
 	app.postMu.Unlock()
 
 	if !dismissed {
-		t.Error("overlay was not dismissed via UpdateCtx.DismissOverlay")
+		t.Error("overlay was not dismissed via Ctx.DismissOverlay")
 	}
 
 	if app.overlays.OverlayCount() != 0 {
@@ -699,7 +682,7 @@ func TestUpdateCtx_DismissOverlayViaPost(t *testing.T) {
 	_ = overlayID // suppress unused warning
 }
 
-func TestUpdateCtx_DismissOverlayByIDViaPost(t *testing.T) {
+func TestCtx_DismissOverlayByIDViaPost(t *testing.T) {
 	app, _ := New(AppOpts{})
 
 	// Show two overlays
@@ -718,10 +701,10 @@ func TestUpdateCtx_DismissOverlayByIDViaPost(t *testing.T) {
 		t.Fatalf("setup: expected 2 overlays, got %d", app.overlays.OverlayCount())
 	}
 
-	// Dismiss bottom overlay by ID via UpdateCtx
+	// Dismiss bottom overlay by ID via Ctx
 	var dismissed bool
 	targetID := o1.ID()
-	err := app.Post(func(ctx *UpdateCtx) {
+	err := app.Post(func(ctx *Ctx) {
 		ctx.DismissOverlayByID(targetID)
 		dismissed = true
 	})
@@ -732,13 +715,13 @@ func TestUpdateCtx_DismissOverlayByIDViaPost(t *testing.T) {
 	// Execute the posted callback
 	app.postMu.Lock()
 	for _, fn := range app.postQueue {
-		fn(app.mkUpdateCtx())
+		fn(app.mkCtx())
 	}
 	app.postQueue = nil
 	app.postMu.Unlock()
 
 	if !dismissed {
-		t.Error("overlay was not dismissed via UpdateCtx.DismissOverlayByID")
+		t.Error("overlay was not dismissed via Ctx.DismissOverlayByID")
 	}
 
 	// Should have one overlay remaining (the top one)
@@ -992,7 +975,7 @@ func TestQuit_RacesWithQueuedPosts(t *testing.T) {
 	var ran atomic.Int32
 	postErr := make(chan error, 1)
 	go func() {
-		postErr <- app.Post(func(ctx *UpdateCtx) {
+		postErr <- app.Post(func(ctx *Ctx) {
 			ran.Add(1)
 			ctx.InvalidateAll()
 		})
@@ -1044,7 +1027,7 @@ func TestPostInvalidate_SchedulesRepaint(t *testing.T) {
 	// Execute and verify invalidation
 	app.postMu.Lock()
 	for _, fn := range app.postQueue {
-		fn(app.mkUpdateCtx())
+		fn(app.mkCtx())
 	}
 	app.postQueue = nil
 	app.postMu.Unlock()
@@ -1084,7 +1067,7 @@ func TestPostInvalidateAll_SchedulesFullRepaint(t *testing.T) {
 	// Execute and verify invalidation
 	app.postMu.Lock()
 	for _, fn := range app.postQueue {
-		fn(app.mkUpdateCtx())
+		fn(app.mkCtx())
 	}
 	app.postQueue = nil
 	app.postMu.Unlock()
@@ -1200,7 +1183,7 @@ func TestPost_DrainsBacklogLargerThanBatchWithoutEvents(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 
-	if err := app.Post(func(ctx *UpdateCtx) {
+	if err := app.Post(func(ctx *Ctx) {
 		close(started)
 		<-release
 	}); err != nil {
@@ -1213,7 +1196,7 @@ func TestPost_DrainsBacklogLargerThanBatchWithoutEvents(t *testing.T) {
 
 	const n = 3 * 64 // several drain batches worth
 	for range n {
-		if err := app.Post(func(ctx *UpdateCtx) {
+		if err := app.Post(func(ctx *Ctx) {
 			ran.Add(1)
 		}); err != nil {
 			t.Fatalf("Post: %v", err)

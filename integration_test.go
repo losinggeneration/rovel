@@ -191,7 +191,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 
 	// Verify size via Post to avoid racing with the app loop.
 	sizeCh := make(chan geom.Size, 1)
-	_ = app.Post(func(ctx *rovel.UpdateCtx) {
+	_ = app.Post(func(ctx *rovel.Ctx) {
 		sizeCh <- app.Size()
 	})
 
@@ -207,7 +207,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	// 4. Test Post from background goroutine.
 	var postRan atomic.Bool
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		postRan.Store(true)
 		ctx.InvalidateAll()
 	})
@@ -240,7 +240,7 @@ func TestIntegration_FullLifecycle(t *testing.T) {
 	}
 
 	// 7. Post after shutdown should return ErrClosed.
-	err = app.Post(func(ctx *rovel.UpdateCtx) {})
+	err = app.Post(func(ctx *rovel.Ctx) {})
 	if !errors.Is(err, rovel.ErrClosed) {
 		t.Errorf("Post after shutdown: got %v, want ErrClosed", err)
 	}
@@ -456,9 +456,8 @@ func TestIntegration_MemoryBackendCapturesPostedUpdatesAndOverlays(t *testing.T)
 
 	initialFrames := be.FrameCount()
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
-		label.SetText(nil, "updated")
-		ctx.Invalidate(label.Rect())
+	err = app.Post(func(ctx *rovel.Ctx) {
+		label.SetText(ctx, "updated")
 	})
 	if err != nil {
 		t.Fatalf("Post update: %v", err)
@@ -479,7 +478,7 @@ func TestIntegration_MemoryBackendCapturesPostedUpdatesAndOverlays(t *testing.T)
 
 	framesBeforeOverlay := be.FrameCount()
 
-	err = app.Post(func(ctx *rovel.UpdateCtx) {
+	err = app.Post(func(ctx *rovel.Ctx) {
 		o := ctx.ShowOverlay(rovel.OverlayOpts{
 			Root:  widgets.NewLabel("OVR"),
 			Modal: false,
@@ -520,5 +519,62 @@ func TestIntegration_MemoryBackendCapturesPostedUpdatesAndOverlays(t *testing.T)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for Run to return")
+	}
+}
+
+func TestIntegration_PostLabelSetter(t *testing.T) {
+	be := memory.New(geom.Size{W: 12, H: 3})
+	app, err := rovel.New(rovel.AppOpts{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := widgets.NewLabel("initial")
+	app.SetRoot(label)
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	started := false
+	t.Cleanup(func() {
+		app.Quit()
+		be.Close()
+		if started {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("Run did not stop")
+			}
+		}
+		if err := app.Restore(); err != nil {
+			t.Error(err)
+		}
+	})
+	post := func(value string) {
+		t.Helper()
+		if err := app.Post(func(ctx *rovel.Ctx) { label.SetText(ctx, value) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post("before")
+	started = true
+	go func() { done <- app.Run() }()
+	for _, value := range []string{"before", "during"} {
+		if value == "during" {
+			post(value)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			frame, ok := be.LastFrame()
+			if ok && string(frame.RowRunes(0)[:len(value)]) == value {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("posted label %q was not rendered", value)
+			}
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
