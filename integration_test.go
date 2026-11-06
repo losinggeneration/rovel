@@ -799,3 +799,36 @@ func TestIntegration_AppLoopFilterAndScrolledCoordinates(t *testing.T) {
 		}
 	}
 }
+
+type richView struct {
+	*integrationView
+	rich text.RichText
+}
+
+func (v *richView) Paint(d rovel.Drawer, ctx *rovel.Ctx) {
+	rovel.DrawRichText(d, geom.Point{X: v.rect.X, Y: v.rect.Y}, v.rich)
+}
+func TestIntegration_RichTextLogicalFrame(t *testing.T) {
+	base := style.Style{FG: style.ColorGreen}
+	rich := text.ParseANSI("\x1b[1;31ma\u0301👩‍💻\x1b[0m日\x1b]52;c;AAAA\a!", base)
+	be := memory.New(geom.Size{W: 10, H: 1})
+	app, err := rovel.New(rovel.AppOpts{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.SetRoot(&richView{integrationView: newIntView(false), rich: rich})
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = app.Restore() }()
+	frame, ok := be.LastFrame()
+	if !ok {
+		t.Fatal("no frame")
+	}
+	if frame.At(0, 0).Text() != "a\u0301" || frame.At(1, 0).Text() != "👩‍💻" || frame.At(3, 0).Text() != "日" || frame.At(5, 0).Text() != "!" {
+		t.Fatalf("frame lost rich text: %+v", frame)
+	}
+	if frame.At(0, 0).Style.FG != style.ColorRed || frame.At(0, 0).Style.Attr != style.AttrBold || frame.At(3, 0).Style.FG != base.FG || frame.At(3, 0).Style.Attr != base.Attr {
+		t.Fatal("native styles/reset lost in frame")
+	}
+}

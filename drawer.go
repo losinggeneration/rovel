@@ -4,6 +4,7 @@ import (
 	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
+	"github.com/losinggeneration/rovel/text"
 )
 
 // Drawer is a backend-neutral drawing surface for widget paint code.
@@ -123,4 +124,16 @@ func (d *painterDrawer) WithOffset(x, y int, fn func(Drawer)) {
 	d.p.WithOffset(x, y, func(p *Painter) {
 		fn(&painterDrawer{p: p, raw: d.raw, cursor: d.cursor})
 	})
+}
+
+// DrawRichText draws a single styled line using normal Drawer clipping and
+// offsets. Coordinates are the same as DrawText; each complete grapheme is
+// submitted once with its native style. It executes no terminal commands and
+// leaves subsequent draws' styles unchanged. Use RichText.Truncate for a
+// styled prefix constrained to a row's available cell width.
+func DrawRichText(d Drawer, pos geom.Point, rich text.RichText) {
+	for cluster := range rich.Clusters() {
+		d.DrawText(pos, cluster.Text, cluster.Style)
+		pos.X += text.Width(cluster.Text)
+	}
 }
