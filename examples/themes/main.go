@@ -184,7 +184,7 @@ func main() {
 
 	// Build theme selector buttons
 	themeSelector := layout.NewHStack()
-	themeSelector.SetGap(2)
+	themeSelector.SetGap(nil, 2)
 	themeSelector.Add(createThemeButton("1. Default", 0, state))
 	themeSelector.Add(createThemeButton("2. Classic", 1, state))
 	themeSelector.Add(createThemeButton("3. Modern", 2, state))
@@ -192,7 +192,7 @@ func main() {
 
 	// Build button row
 	buttonRow := layout.NewHStack()
-	buttonRow.SetGap(1)
+	buttonRow.SetGap(nil, 1)
 	buttonRow.AddChild(layout.Child{View: state.buttonNormal, Opts: layout.SizePolicy{}})
 	buttonRow.AddChild(layout.Child{View: state.buttonAccent, Opts: layout.SizePolicy{}})
 	buttonRow.AddChild(layout.Child{View: state.buttonSuccess, Opts: layout.SizePolicy{}})
@@ -206,20 +206,20 @@ func main() {
 	contentList := buildContentList(state)
 
 	listSection := layout.NewVStack()
-	listSection.SetGap(1)
+	listSection.SetGap(nil, 1)
 	listSection.Add(buildInputSection(state))
 	listSection.Add(contentList)
 	listSection.AddChild(layout.GrowYChild(widgets.NewLabel(""), 1))
 
 	borderedList := layout.NewBorder(listSection)
-	borderedList.SetTitle(" Content List ")
+	borderedList.SetTitle(nil, " Content List ")
 
 	// Status bar
 	statusBar := buildStatusBar(state)
 
 	// Build main layout
 	mainLayout := layout.NewVStack()
-	mainLayout.SetGap(1)
+	mainLayout.SetGap(nil, 1)
 	mainLayout.Add(state.themeSelector)
 	mainLayout.Add(state.capabilityLabel)
 	mainLayout.Add(themeSelector)
@@ -305,7 +305,7 @@ func createStyledButton(label string, normalSt, focusedSt *style.Style, onPress 
 
 func buildInputSection(state *appState) rovel.View {
 	inputBorder := layout.NewBorder(state.textInput)
-	inputBorder.SetTitle(" Text Input ")
+	inputBorder.SetTitle(nil, " Text Input ")
 
 	return inputBorder
 }
@@ -320,7 +320,7 @@ func buildContentList(state *appState) rovel.View {
 	label := widgets.NewLabel(listText)
 
 	border := layout.NewBorder(label)
-	border.SetTitle(" Sample List ")
+	border.SetTitle(nil, " Sample List ")
 
 	return border
 }
@@ -351,7 +351,7 @@ func buildStatusBar(state *appState) rovel.View {
 	ti.SetText(nil, text)
 
 	border := layout.NewBorder(ti)
-	border.SetTitle(" Status ")
+	border.SetTitle(nil, " Status ")
 
 	wrapper := &statusWrapper{
 		id:       rovel.NewID(),

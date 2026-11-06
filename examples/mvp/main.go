@@ -624,7 +624,7 @@ func buildFormPane(st *appState) rovel.View {
 
 	// Wrap in a border for visual separation
 	border := layout.NewBorder(form)
-	border.SetTitle(" Form ")
+	border.SetTitle(nil, " Form ")
 
 	return border
 }
@@ -667,12 +667,12 @@ func buildRoot(st *appState, app *rovel.App, status rovel.View, form rovel.View,
 
 	// Center: Editor (with border)
 	editorBorder := layout.NewBorder(editor)
-	editorBorder.SetTitle(" Editor ")
+	editorBorder.SetTitle(nil, " Editor ")
 	hpanes.SetSecond(editorBorder)
 
 	// Right: History list (with border)
 	historyBorder := layout.NewBorder(history)
-	historyBorder.SetTitle(" History (100k) ")
+	historyBorder.SetTitle(nil, " History (100k) ")
 
 	root.Add(hpanes)
 	root.Add(historyBorder)

@@ -141,7 +141,7 @@ func (s *state) buildUI() rovel.View {
 	split := layout.NewSplit(layout.Horizontal)
 	split.SetFirst(left)
 	split.SetSecond(right)
-	split.SetRatio(0.45)
+	split.SetRatio(nil, 0.45)
 
 	mainVStack := layout.NewVStack()
 	mainVStack.AddChild(layout.NewChild(s.status))
@@ -159,7 +159,7 @@ func (s *state) buildUI() rovel.View {
 
 func (s *state) buildLeftColumn() rovel.View {
 	col := layout.NewVStack()
-	col.SetGap(1)
+	col.SetGap(nil, 1)
 
 	ringCol := layout.NewVStack()
 	ringCol.AddChild(layout.NewChild(s.buildButtonSection()))
@@ -202,7 +202,7 @@ func (s *state) buildButtonSection() rovel.View {
 	}, 1)
 
 	b := layout.NewBorder(row)
-	b.SetTitle("Buttons")
+	b.SetTitle(nil, "Buttons")
 
 	return b
 }
@@ -212,7 +212,7 @@ func (s *state) buildTextInputSection() rovel.View {
 	s.textInput.SetText(nil, "editable text — try typing or pasting")
 
 	b := layout.NewBorder(s.textInput)
-	b.SetTitle("Text Input (paste-aware)")
+	b.SetTitle(nil, "Text Input (paste-aware)")
 
 	return b
 }
@@ -246,7 +246,7 @@ func (s *state) buildCheckboxSection() rovel.View {
 	col.Add(s.checkbox2)
 
 	b := layout.NewBorder(col)
-	b.SetTitle("Checkboxes")
+	b.SetTitle(nil, "Checkboxes")
 
 	return b
 }
@@ -262,7 +262,7 @@ func (s *state) buildRadioSection() rovel.View {
 	})
 
 	b := layout.NewBorder(s.radio)
-	b.SetTitle("Radio Group")
+	b.SetTitle(nil, "Radio Group")
 
 	return b
 }
@@ -288,7 +288,7 @@ func (s *state) buildOverlaySection() rovel.View {
 	}, 1)
 
 	b := layout.NewBorder(row)
-	b.SetTitle("Overlays / Clipboard")
+	b.SetTitle(nil, "Overlays / Clipboard")
 
 	return b
 }
@@ -323,7 +323,7 @@ func (s *state) buildCanvasSection() rovel.View {
 	})
 
 	b := layout.NewBorder(canvas)
-	b.SetTitle("Canvas (custom paint)")
+	b.SetTitle(nil, "Canvas (custom paint)")
 
 	return b
 }
@@ -332,7 +332,7 @@ func (s *state) buildCanvasSection() rovel.View {
 
 func (s *state) buildRightColumn() rovel.View {
 	col := layout.NewVStack()
-	col.SetGap(1)
+	col.SetGap(nil, 1)
 
 	col.AddChild(layout.NewChild(s.buildSelectSection()))
 	col.AddChild(layout.NewChild(s.buildProgressSection()))
@@ -352,7 +352,7 @@ func (s *state) buildSelectSection() rovel.View {
 	})
 
 	b := layout.NewBorder(s.selectW)
-	b.SetTitle("Select / Dropdown (overlay)")
+	b.SetTitle(nil, "Select / Dropdown (overlay)")
 
 	return b
 }
@@ -399,7 +399,7 @@ func (s *state) buildProgressSection() rovel.View {
 	col.AddChild(layout.NewChild(btnRow))
 
 	b := layout.NewBorder(col)
-	b.SetTitle("Progress Bar")
+	b.SetTitle(nil, "Progress Bar")
 
 	return b
 }
@@ -424,7 +424,7 @@ func (s *state) buildTabsSection() rovel.View {
 	})
 
 	b := layout.NewBorder(s.tabs)
-	b.SetTitle("Tabs (Left/Right to switch)")
+	b.SetTitle(nil, "Tabs (Left/Right to switch)")
 
 	return b
 }

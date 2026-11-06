@@ -23,12 +23,16 @@ func NewPadding(child rovel.View) *Padding {
 	}
 }
 
-// SetInsets sets all padding insets at once.
-func (p *Padding) SetInsets(left, top, right, bottom int) {
-	p.Left = left
-	p.Top = top
-	p.Right = right
-	p.Bottom = bottom
+// SetInsets sets all padding insets at once and requests layout when they
+// change. A nil context configures an unmounted view without invalidation.
+func (p *Padding) SetInsets(ctx *rovel.Ctx, left, top, right, bottom int) {
+	if p.Left == left && p.Top == top && p.Right == right && p.Bottom == bottom {
+		return
+	}
+	p.Left, p.Top, p.Right, p.Bottom = left, top, right, bottom
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
 }
 
 // ID returns the padding's unique ID.

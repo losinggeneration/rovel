@@ -37,7 +37,7 @@ func (v *simpleView) Handle(e rovel.Event, ctx *rovel.Ctx) bool { return false }
 func TestPadding(t *testing.T) {
 	child := newSimpleView(10, 5, false)
 	padding := NewPadding(child)
-	padding.SetInsets(1, 2, 3, 4)
+	padding.SetInsets(nil, 1, 2, 3, 4)
 
 	if padding.ID() == (rovel.ID(0)) {
 		t.Fatal("ID should not be zero")
@@ -80,7 +80,7 @@ func TestBorder(t *testing.T) {
 		t.Errorf("Expected border MinSize.H to be %d, got %d", childMin.H+2, borderMin.H)
 	}
 
-	border.SetTitle("Title")
+	border.SetTitle(nil, "Title")
 
 	if border.title != "Title" {
 		t.Error("Title not set")
@@ -171,7 +171,7 @@ func TestSplit(t *testing.T) {
 	}
 
 	// Test ratio
-	split.SetRatio(0.7)
+	split.SetRatio(nil, 0.7)
 
 	if split.ratio != 0.7 {
 		t.Errorf("Expected ratio to be 0.7, got %f", split.ratio)
@@ -785,5 +785,42 @@ func TestVStackSingleChildStillFills(t *testing.T) {
 	stack.Layout(rovel.Rect{X: 0, Y: 0, W: 10, H: 7})
 	if got := stack.Children()[0].Rect().H; got != 7 {
 		t.Fatalf("single child height = %d, want 7 (lone child fills)", got)
+	}
+}
+
+func TestContainerSettersRequestLayoutOnlyOnChange(t *testing.T) {
+	var layouts, paints int
+	ctx := &rovel.Ctx{Invalidate: func(rovel.Rect) { paints++ }, InvalidateLayout: func() { layouts++ }}
+	hs, vs := NewHStack(), NewVStack()
+	pad, split := NewPadding(newSimpleView(1, 1, false)), NewSplit(Horizontal)
+	border := NewBorder(newSimpleView(1, 1, false))
+	for _, tc := range []struct {
+		name string
+		set  func()
+	}{
+		{"HStack.SetGap", func() { hs.SetGap(ctx, 2) }},
+		{"VStack.SetGap", func() { vs.SetGap(ctx, 2) }},
+		{"Padding.SetInsets", func() { pad.SetInsets(ctx, 1, 2, 3, 4) }},
+		{"Split.SetRatio", func() { split.SetRatio(ctx, 0.25) }},
+	} {
+		layouts, paints = 0, 0
+		tc.set()
+		tc.set()
+		if layouts != 1 || paints != 0 {
+			t.Errorf("%s: layouts=%d paints=%d, want one layout for one change", tc.name, layouts, paints)
+		}
+	}
+	layouts, paints = 0, 0
+	border.SetTitle(ctx, "T")
+	border.SetTitle(ctx, "T")
+	if layouts != 0 || paints != 1 {
+		t.Errorf("Border.SetTitle: layouts=%d paints=%d, want one paint only", layouts, paints)
+	}
+	// Clamped values that do not change the ratio request nothing.
+	layouts = 0
+	split.SetRatio(ctx, 2)
+	split.SetRatio(ctx, 1)
+	if layouts != 1 {
+		t.Errorf("clamped SetRatio: layouts=%d, want 1", layouts)
 	}
 }

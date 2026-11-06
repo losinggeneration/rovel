@@ -1740,3 +1740,18 @@ func TestWheelPolicyAppliedOnceBeforeOverlayFallback(t *testing.T) {
 		t.Fatal("configured wheel events compacted before acceleration")
 	}
 }
+
+func TestLayoutPreservesMountedGrab(t *testing.T) {
+	app, _ := New(AppOpts{})
+	root := newCountingRoot()
+	app.SetRoot(root)
+	app.layout()
+	app.mouse.grab = root
+	for range 2 {
+		app.InvalidateLayout()
+		app.layout()
+		if app.mouse.grab != root {
+			t.Fatal("relayout canceled mounted grab")
+		}
+	}
+}

@@ -43,7 +43,7 @@ func main() {
 	}
 
 	border := layout.NewBorder(widgets.NewLabel("world"))
-	border.SetTitle("hello")
+	border.SetTitle(nil, "hello")
 
 	root := layout.NewHStack()
 	root.AddChild(layout.AlignChild(border, layout.AlignCenter, layout.AlignCenter))

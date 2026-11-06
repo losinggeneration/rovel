@@ -40,8 +40,16 @@ func (s *HStack) AddChild(c Child) {
 	s.children = append(s.children, c)
 }
 
-func (s *HStack) SetGap(gap int) {
+// SetGap sets the cells between children and requests layout when it changes.
+// A nil context configures an unmounted stack without invalidation.
+func (s *HStack) SetGap(ctx *rovel.Ctx, gap int) {
+	if s.gap == gap {
+		return
+	}
 	s.gap = gap
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
 }
 
 func (s *HStack) ID() rovel.ID {

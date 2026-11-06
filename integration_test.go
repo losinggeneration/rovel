@@ -13,6 +13,7 @@ import (
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/style"
 	"github.com/losinggeneration/rovel/ui"
+	"github.com/losinggeneration/rovel/ui/layout"
 	"github.com/losinggeneration/rovel/ui/widgets"
 )
 
@@ -578,3 +579,88 @@ func TestIntegration_PostLabelSetter(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegration_LabelMutationRelayout(t *testing.T) {
+	be := memory.New(geom.Size{W: 20, H: 6})
+	app, err := rovel.New(rovel.AppOpts{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := widgets.NewLabel("one")
+	sibling := widgets.NewLabel("sibling")
+	stack := layout.NewVStackWithChildren([]layout.Child{layout.NewChild(label), layout.NewChild(sibling)})
+	app.SetRoot(&layoutEventRoot{View: stack, handle: func(e rovel.Event, ctx *rovel.Ctx) bool {
+		if k, ok := e.(event.KeyEvent); ok && k.Rune == 'u' {
+			label.SetText(ctx, "one\ntwo")
+			return true
+		}
+		return stack.Handle(e, ctx)
+	}})
+	if err := app.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- app.Run() }()
+	t.Cleanup(func() {
+		app.Quit()
+		be.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("Run did not stop")
+		}
+		if err := app.Restore(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, value := range []string{"one\ntwo", "one"} {
+		if value == "one\ntwo" {
+			be.SendEvent(event.KeyEvent{Key: event.KeyRune, Rune: 'u'})
+		} else {
+			if err := app.Post(func(ctx *rovel.Ctx) { label.SetText(ctx, value) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantY := 1
+		if value == "one\ntwo" {
+			wantY = 2
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			frame, ok := be.LastFrame()
+			if ok && string(frame.RowRunes(wantY)[:7]) == "sibling" {
+				if wantY == 2 && string(frame.RowRunes(1)[:3]) != "two" {
+					t.Fatal("second line missing")
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("sibling did not move to row %d", wantY)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		checked := make(chan bool, 1)
+		if err := app.Post(func(*rovel.Ctx) { checked <- label.Rect().H == wantY && sibling.Rect().Y == wantY }); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case ok := <-checked:
+			if !ok {
+				t.Fatal("allocated geometry incorrect")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("geometry check timed out")
+		}
+	}
+}
+
+type layoutEventRoot struct {
+	rovel.View
+	handle func(rovel.Event, *rovel.Ctx) bool
+}
+
+func (v *layoutEventRoot) Children() []rovel.View                    { return v.View.(rovel.CompositeView).Children() }
+func (v *layoutEventRoot) Handle(e rovel.Event, ctx *rovel.Ctx) bool { return v.handle(e, ctx) }

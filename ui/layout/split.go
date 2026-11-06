@@ -43,18 +43,18 @@ func (s *Split) SetSecond(v rovel.View) {
 	s.second = v
 }
 
-// SetRatio sets the split ratio for the first child.
-// The second child gets the remaining space (1.0 - ratio).
-func (s *Split) SetRatio(r float64) {
-	if r < 0 {
-		r = 0
+// SetRatio sets the split ratio for the first child, clamped to [0, 1].
+// The second child gets the remaining space (1.0 - ratio). A change requests
+// layout; a nil context configures an unmounted split without invalidation.
+func (s *Split) SetRatio(ctx *rovel.Ctx, r float64) {
+	r = min(1, max(0, r))
+	if s.ratio == r {
+		return
 	}
-
-	if r > 1 {
-		r = 1
-	}
-
 	s.ratio = r
+	if ctx != nil {
+		ctx.InvalidateLayout()
+	}
 }
 
 // ID returns the split's unique ID.

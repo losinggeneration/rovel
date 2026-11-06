@@ -126,3 +126,22 @@ func TestFocusRing(t *testing.T) {
 		t.Error("FocusRing should not be focusable")
 	}
 }
+
+func TestLabelSetTextInvalidation(t *testing.T) {
+	l := NewLabel("one")
+	layouts, paints := 0, 0
+	ctx := &rovel.Ctx{Invalidate: func(rovel.Rect) { paints++ }, InvalidateLayout: func() { layouts++ }}
+	l.SetText(ctx, "one\ntwo")
+	if layouts != 1 {
+		t.Fatalf("size change requested %d layouts, want 1", layouts)
+	}
+	l.SetText(ctx, "one")
+	if layouts != 2 {
+		t.Fatalf("shrink requested %d layouts, want 2", layouts)
+	}
+	l.SetText(ctx, "two")
+	l.SetStyle(ctx, rovel.Style{Attr: rovel.AttrBold})
+	if layouts != 2 || paints != 4 {
+		t.Fatalf("layouts=%d paints=%d", layouts, paints)
+	}
+}

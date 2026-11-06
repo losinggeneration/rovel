@@ -121,17 +121,17 @@ func buildContent() rovel.View {
 
 	left := buildTextDemo()
 	leftBorder := layout.NewBorder(left)
-	leftBorder.SetTitle(" Text Primitives ")
+	leftBorder.SetTitle(nil, " Text Primitives ")
 	hpanes.AddChild(layout.GrowChild(leftBorder, 1, 1))
 
 	center := buildSizePolicyDemo()
 	centerBorder := layout.NewBorder(center)
-	centerBorder.SetTitle(" Size Policy ")
+	centerBorder.SetTitle(nil, " Size Policy ")
 	hpanes.AddChild(layout.GrowChild(centerBorder, 2, 1))
 
 	right := buildBoxLayoutDemo()
 	rightBorder := layout.NewBorder(right)
-	rightBorder.SetTitle(" Box Layout ")
+	rightBorder.SetTitle(nil, " Box Layout ")
 	hpanes.AddChild(layout.GrowChild(rightBorder, 2, 1))
 
 	return hpanes
@@ -288,7 +288,7 @@ func buildBoxLayoutDemo() rovel.View {
 	stack.Add(widgets.NewLabel(""))
 
 	h1 := layout.NewHStack()
-	h1.SetGap(1)
+	h1.SetGap(nil, 1)
 	h1.Add(widgets.NewLabel("[A]"))
 	h1.Add(widgets.NewLabel("[B]"))
 	h1.Add(widgets.NewLabel("[C]"))
@@ -300,7 +300,7 @@ func buildBoxLayoutDemo() rovel.View {
 	stack.Add(widgets.NewLabel(""))
 
 	h2 := layout.NewHStack()
-	h2.SetGap(2)
+	h2.SetGap(nil, 2)
 	h2.Add(widgets.NewLabel("[1]"))
 	h2.Add(widgets.NewLabel("[2]"))
 	h2.Add(widgets.NewLabel("[3]"))
@@ -311,13 +311,13 @@ func buildBoxLayoutDemo() rovel.View {
 	stack.Add(widgets.NewLabel(""))
 
 	v1 := layout.NewVStack()
-	v1.SetGap(1)
+	v1.SetGap(nil, 1)
 	v1.Add(widgets.NewLabel("  Item A"))
 	v1.Add(widgets.NewLabel("  Item B"))
 	v1.Add(widgets.NewLabel("  Item C"))
 
 	vBorder := layout.NewBorder(v1)
-	vBorder.SetTitle(" v ")
+	vBorder.SetTitle(nil, " v ")
 	stack.Add(vBorder)
 
 	stack.Add(widgets.NewLabel(""))
@@ -325,13 +325,13 @@ func buildBoxLayoutDemo() rovel.View {
 	stack.Add(widgets.NewLabel(""))
 
 	v2 := layout.NewVStack()
-	v2.SetGap(1)
+	v2.SetGap(nil, 1)
 	v2.AddChild(layout.Child{View: widgets.NewLabel("Fixed (min-size)")})
 	v2.AddChild(layout.GrowYChild(widgets.NewLabel("Grows (stretch=1)"), 1))
 	v2.AddChild(layout.Child{View: widgets.NewLabel("Fixed (min-size)")})
 
 	v2Border := layout.NewBorder(v2)
-	v2Border.SetTitle(" stretch ")
+	v2Border.SetTitle(nil, " stretch ")
 	stack.AddChild(layout.GrowChild(v2Border, 1, 1))
 
 	return stack

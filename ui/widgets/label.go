@@ -24,14 +24,20 @@ func NewLabel(text string) *Label {
 	}
 }
 
+// SetText updates the text and repaints. Changes to MinSize also request layout.
+// A nil context configures an unmounted widget without invalidation.
 func (l *Label) SetText(ctx *rovel.Ctx, text string) {
 	if l.text == text {
 		return
 	}
 
+	oldSize := l.MinSize()
 	l.text = text
 	if ctx != nil {
 		ctx.Invalidate(l.rect)
+		if l.MinSize() != oldSize && ctx.InvalidateLayout != nil {
+			ctx.InvalidateLayout()
+		}
 	}
 }
 

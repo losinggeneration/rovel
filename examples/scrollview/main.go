@@ -55,7 +55,7 @@ func main() {
 	})
 
 	border := layout.NewBorder(scrollView)
-	border.SetTitle("Scrollable Content")
+	border.SetTitle(nil, "Scrollable Content")
 
 	status := &StatusView{
 		text: "Use arrow keys, PageUp/Down, Home/End to scroll. Press 'q' to quit.",
@@ -65,7 +65,7 @@ func main() {
 	split := layout.NewSplit(layout.Vertical)
 	split.SetFirst(border)
 	split.SetSecond(status)
-	split.SetRatio(0.8) // 80% for scroll view, 20% for status
+	split.SetRatio(nil, 0.8) // 80% for scroll view, 20% for status
 
 	app.SetRoot(&Root{split})
 

@@ -41,7 +41,7 @@ func main() {
 	hstack.Add(button2)
 
 	border := layout.NewBorder(textInput)
-	border.SetTitle("Input")
+	border.SetTitle(nil, "Input")
 
 	vstack := layout.NewVStack()
 	vstack.Add(hstack)

@@ -26,7 +26,7 @@ func (v *paintChildView) Handle(rovel.Event, *rovel.Ctx) bool { return false }
 func TestBorderPaint_DrawerAdapter(t *testing.T) {
 	child := &paintChildView{id: rovel.NewID()}
 	border := NewBorder(child)
-	border.SetTitle("Title")
+	border.SetTitle(nil, "Title")
 	border.Layout(geom.Rect{X: 0, Y: 0, W: 12, H: 4})
 
 	base := style.Style{}

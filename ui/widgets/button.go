@@ -100,14 +100,20 @@ func (b *Button) PreferredSize() geom.Size {
 	return b.MinSize()
 }
 
+// SetLabel updates the label and repaints. Changes to MinSize also request layout.
+// A nil context configures an unmounted widget without invalidation.
 func (b *Button) SetLabel(ctx *rovel.Ctx, s string) {
 	if b.label == s {
 		return
 	}
 
+	oldSize := b.MinSize()
 	b.label = s
 	if ctx != nil {
 		ctx.Invalidate(b.rect)
+		if b.MinSize() != oldSize && ctx.InvalidateLayout != nil {
+			ctx.InvalidateLayout()
+		}
 	}
 }
 

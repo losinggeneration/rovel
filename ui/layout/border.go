@@ -23,9 +23,17 @@ func NewBorder(child rovel.View) *Border {
 	}
 }
 
-// SetTitle sets the border title.
-func (b *Border) SetTitle(title string) {
+// SetTitle sets the border title and repaints. The title does not affect
+// MinSize, so no layout is requested. A nil context configures an unmounted
+// view without invalidation.
+func (b *Border) SetTitle(ctx *rovel.Ctx, title string) {
+	if b.title == title {
+		return
+	}
 	b.title = title
+	if ctx != nil {
+		ctx.Invalidate(b.rect)
+	}
 }
 
 // ID returns the border's unique ID.

@@ -77,14 +77,20 @@ func (c *Checkbox) SetChecked(ctx *rovel.Ctx, v bool) {
 	}
 }
 
+// SetLabel updates the label and repaints. Changes to MinSize also request layout.
+// A nil context configures an unmounted widget without invalidation.
 func (c *Checkbox) SetLabel(ctx *rovel.Ctx, s string) {
 	if c.label == s {
 		return
 	}
 
+	oldSize := c.MinSize()
 	c.label = s
 	if ctx != nil {
 		ctx.Invalidate(c.rect)
+		if c.MinSize() != oldSize && ctx.InvalidateLayout != nil {
+			ctx.InvalidateLayout()
+		}
 	}
 }
 

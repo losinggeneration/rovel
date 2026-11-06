@@ -7,6 +7,7 @@ import (
 	"github.com/losinggeneration/rovel/render"
 	"github.com/losinggeneration/rovel/style"
 	"github.com/losinggeneration/rovel/text"
+	"github.com/losinggeneration/rovel/ui/layout"
 
 	"github.com/losinggeneration/rovel"
 )
@@ -108,5 +109,22 @@ func TestTextInputPaint_DrawerAdapterSelectionStyle(t *testing.T) {
 
 	if got := buf.At(1, 0).R; got != 'b' {
 		t.Fatalf("cell (1,0) = %q, want %q", got, 'b')
+	}
+}
+
+func TestLabelRelayoutPreservesInputState(t *testing.T) {
+	label := NewLabel("one")
+	input := NewTextInput()
+	input.SetText(nil, "a long line of text to scroll")
+	input.cursor, input.anchor, input.scrollX = 20, 18, 12
+	stack := layout.NewVStackWithChildren([]layout.Child{layout.NewChild(label), layout.NewChild(input)})
+	bounds := rovel.Rect{W: 10, H: 6}
+	stack.Layout(bounds)
+	ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}, InvalidateLayout: func() { stack.Layout(bounds) }}
+	for _, value := range []string{"one\ntwo", "one"} {
+		label.SetText(ctx, value)
+		if input.cursor != 20 || input.anchor != 18 || input.scrollX != 12 || ctx.FocusedID != input.ID() || stack.Children()[1] != input {
+			t.Fatal("label relayout changed the input instance or interaction state")
+		}
 	}
 }
