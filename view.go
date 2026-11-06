@@ -114,3 +114,17 @@ type Ctx struct {
 type MouseInterceptor interface {
 	BeforeMouse(MouseEvent, *Ctx) bool
 }
+
+// ContentMeasurer reports total scrollable rows at a given nonnegative content
+// width, excluding scrollbar columns. Unlike MinSize (usable allocation) and
+// PreferredSize (natural allocation hint), this is document extent. It must be
+// pure, nonnegative, and deterministic for the current content; narrower widths
+// must not reduce wrapped height. ScrollView may query it twice per layout.
+// Without it, ScrollView uses MinSize().H as unwrapped extent.
+// Publish changed content/measurements on the app loop (App.Post for worker
+// results), then request InvalidateLayout and invalidate the viewport. Workers,
+// cache validity, cancellation and follow-tail policy belong to the application.
+// Layout never waits for a worker or schedules repeated measurement passes.
+type ContentMeasurer interface {
+	ContentHeight(width int) int
+}

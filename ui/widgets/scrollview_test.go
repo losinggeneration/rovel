@@ -1,7 +1,10 @@
 package widgets
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/losinggeneration/rovel/ui/layout"
 
 	"github.com/losinggeneration/rovel"
 	"github.com/losinggeneration/rovel/event"
@@ -52,8 +55,8 @@ func TestScrollView_MinSize(t *testing.T) {
 	})
 
 	minSize := sv.MinSize()
-	if minSize.W != 10 || minSize.H != 50 {
-		t.Errorf("expected MinSize{10, 50}, got %v", minSize)
+	if minSize.W != 1 || minSize.H != 1 {
+		t.Errorf("expected MinSize{1, 1}, got %v", minSize)
 	}
 }
 
@@ -400,5 +403,69 @@ func TestScrollViewResolvedWheelLinesReplaceLegacyMultiplier(t *testing.T) {
 	s.Handle(rovel.MouseEvent{Button: rovel.MouseButtonWheelDown, Action: event.MousePress, WheelDelta: 2}, nil)
 	if s.ScrollPos() != 16 {
 		t.Fatalf("legacy wheel scrolled %d", s.ScrollPos())
+	}
+}
+
+func TestScrollViewFixedShell(t *testing.T) {
+	label := NewLabel(strings.Repeat("line\n", 99) + "LAST")
+	scroll := NewScrollView(ScrollViewOpts{Child: label})
+	prompt, footer := NewTextInput(), NewLabel("footer")
+	root := layout.NewVStackWithChildren([]layout.Child{layout.GrowYChild(scroll, 1), layout.NewChild(prompt), layout.NewChild(footer)})
+	root.Layout(rovel.Rect{W: 20, H: 8})
+	if scroll.Rect().H != 6 || prompt.Rect().H != 1 || footer.Rect().H != 1 || footer.Rect().Y != 7 {
+		t.Fatalf("fixed shell: %v %v %v", scroll.Rect(), prompt.Rect(), footer.Rect())
+	}
+	scroll.ScrollBottom(nil)
+	if scroll.ScrollPos() != 94 {
+		t.Fatalf("unreachable last row: %d", scroll.ScrollPos())
+	}
+	buf := render.NewBuffer(20, 8)
+	buf.Clear(render.Cell{R: ' '})
+	scroll.Paint(rovel.NewDrawer(rovel.NewPainter(render.NewPainter(buf, rovel.Rect{W: 20, H: 8}, style.Style{}), style.Style{})), &rovel.Ctx{Theme: rovel.DefaultTheme()})
+	if buf.At(0, 5).Text() != "L" {
+		t.Fatal("last content row not painted")
+	}
+	if scroll.PreferredSize().H != 100 {
+		t.Fatal("natural preferred size lost")
+	}
+}
+
+type wrappedDocument struct {
+	mockView
+	cells  int
+	widths []int
+}
+
+func (v *wrappedDocument) ContentHeight(width int) int {
+	v.widths = append(v.widths, width)
+	return (v.cells + max(1, width) - 1) / max(1, width)
+}
+func TestScrollViewConstrainedExtent(t *testing.T) {
+	doc := &wrappedDocument{mockView: mockView{id: rovel.NewID(), minSize: geom.Size{W: 1, H: 1}}, cells: 40}
+	scroll := NewScrollView(ScrollViewOpts{Child: doc})
+	for _, tc := range []struct {
+		width, cells, height, childWidth, extent int
+		bar                                      bool
+	}{{10, 40, 4, 10, 4, false}, {8, 40, 4, 7, 6, true}, {20, 40, 4, 20, 2, false}, {10, 100, 4, 9, 12, true}, {10, 10, 4, 10, 1, false}} {
+		doc.cells = tc.cells
+		doc.widths = nil
+		scroll.Layout(rovel.Rect{W: tc.width, H: tc.height})
+		scroll.ScrollBottom(nil)
+		if scroll.showScrollbar != tc.bar || doc.Rect().W != tc.childWidth || scroll.contentHeight() != tc.extent || scroll.ScrollPos() != max(0, tc.extent-tc.height) {
+			t.Fatalf("case %+v: bar=%v rect=%v extent=%d scroll=%d", tc, scroll.showScrollbar, doc.Rect(), scroll.contentHeight(), scroll.ScrollPos())
+		}
+		if len(doc.widths) > 8 {
+			t.Fatal("nonconvergent measurement")
+		}
+		before := scroll.ScrollPos()
+		scroll.Layout(scroll.Rect())
+		if scroll.ScrollPos() != before {
+			t.Fatal("layout did not converge")
+		}
+	}
+	doc.cells = 1
+	scroll.Layout(rovel.Rect{W: 10, H: 4})
+	if scroll.ScrollPos() != 0 {
+		t.Fatal("shrink did not clamp range")
 	}
 }

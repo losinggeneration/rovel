@@ -265,8 +265,8 @@ func TestScrollView_ScrollbarAlways(t *testing.T) {
 
 	// MinSize should add 1 for scrollbar
 	ms := sv.MinSize()
-	if ms.W != 11 {
-		t.Errorf("expected MinSize.W 11, got %d", ms.W)
+	if ms.W != 2 {
+		t.Errorf("expected MinSize.W 2, got %d", ms.W)
 	}
 }
 

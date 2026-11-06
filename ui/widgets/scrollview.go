@@ -71,7 +71,7 @@ func (s *ScrollView) Layout(r geom.Rect) {
 	case ScrollbarAlways:
 		s.showScrollbar = true
 	case ScrollbarAuto:
-		s.showScrollbar = s.child != nil && s.child.MinSize().H > r.H
+		s.showScrollbar = s.contentHeightAt(max(0, r.W)) > r.H
 	default:
 	}
 
@@ -107,9 +107,25 @@ func (s *ScrollView) Layout(r geom.Rect) {
 	}
 }
 
+// MinSize is a usable one-cell viewport, independent of document extent.
+// Always-visible scrollbars reserve an additional column. In a stack use
+// GrowYChild to allocate remaining rows while leaving fixed controls usable.
 func (s *ScrollView) MinSize() geom.Size {
+	width := 1
+	if s.scrollbarMode == ScrollbarAlways {
+		width++
+	}
+	return geom.Size{W: width, H: 1}
+}
+
+// PreferredSize is the child's natural allocation hint, not a minimum viewport
+// or a constrained document measurement. Stacks allocate from MinSize instead.
+func (s *ScrollView) PreferredSize() geom.Size {
 	if s.child != nil {
 		ms := s.child.MinSize()
+		if preferred, ok := s.child.(rovel.PreferredSizer); ok {
+			ms = preferred.PreferredSize()
+		}
 		if s.scrollbarMode == ScrollbarAlways {
 			ms.W++
 		}
@@ -289,7 +305,21 @@ func (s *ScrollView) contentHeight() int {
 		return 0
 	}
 
-	return s.child.MinSize().H
+	width := max(0, s.rect.W)
+	if s.showScrollbar && width > 1 {
+		width--
+	}
+	return s.contentHeightAt(width)
+}
+
+func (s *ScrollView) contentHeightAt(width int) int {
+	if s.child == nil {
+		return 0
+	}
+	if measured, ok := s.child.(rovel.ContentMeasurer); ok {
+		return max(0, measured.ContentHeight(width))
+	}
+	return max(0, s.child.MinSize().H)
 }
 
 func (s *ScrollView) maxScrollY() int {
