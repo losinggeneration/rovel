@@ -538,6 +538,35 @@ func TestInputDecoder_CtrlA(t *testing.T) {
 	}
 }
 
+func TestInputDecoder_CSI_ModifiedF1(t *testing.T) {
+	for _, tc := range []struct {
+		seq string
+		mod event.ModMask
+	}{
+		{"\x1b[1;2P", event.ModShift},
+		{"\x1b[25~", event.ModShift},
+		{"\x1b[1;5P", event.ModCtrl},
+	} {
+		d := &InputDecoder{}
+		evs := pushAll(d, []byte(tc.seq))
+		if len(evs) != 1 {
+			t.Fatalf("%q: got %d events, want 1: %#v", tc.seq, len(evs), evs)
+		}
+		if k := ke(t, evs[0], 0); k.Key != event.KeyF1 || k.Mod != tc.mod {
+			t.Errorf("%q: got %#v, want F1 with modifier %d", tc.seq, k, tc.mod)
+		}
+	}
+
+	// CSI P is not an F1 key without the keyboard parameters.
+	for _, seq := range []string{"\x1b[P", "\x1b[1P", "\x1b[2;2P", "\x1b[1;10P"} {
+		d := &InputDecoder{}
+		evs := pushAll(d, []byte(seq))
+		if len(evs) != len(seq) || ke(t, evs[0], 0).Key != event.KeyEsc {
+			t.Errorf("%q: got %#v, want literal bytes", seq, evs)
+		}
+	}
+}
+
 func TestInputDecoder_SS3_Keys(t *testing.T) {
 	tests := []struct {
 		final byte

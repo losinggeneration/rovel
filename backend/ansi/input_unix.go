@@ -179,6 +179,8 @@ func dispatchCSI(final byte) event.Key {
 		return event.KeyEnd
 	case 'Z':
 		return event.KeyShiftTab
+	case 'P':
+		return event.KeyF1
 	default:
 		return event.KeyNone
 	}
@@ -684,8 +686,11 @@ func parseCSIParams3(buf []byte) (p0, p1, p2, n int, ok bool) {
 
 // acceptsCSIKey reports whether the CSI final byte and parsed param shape are
 // keyboard-shaped enough to normalize semantically rather than preserve literally.
-func acceptsCSIKey(final byte, p0, _ /* mod */, n int) bool {
+func acceptsCSIKey(final byte, p0, mod, n int) bool {
 	switch final {
+	case 'P':
+		// xterm and tmux use CSI 1;<mod> P for modified F1.
+		return n == 2 && p0 == 1 && mod >= 2 && mod <= 8
 	case 'A', 'B', 'C', 'D':
 		// Accept: CSI A, CSI 1 A, CSI 1;<mod> A
 		switch n {
@@ -793,6 +798,13 @@ func (d *InputDecoder) pushCSI(
 
 				return dst
 			}
+			// rxvt and the Linux console send CSI 25~ for Shift+F1.
+			if ok && n == 1 && p0 == 25 {
+				d.state = stateGround
+				d.csiN = 0
+				return append(dst, event.KeyEvent{Key: event.KeyF1, Mod: event.ModShift})
+			}
+
 			// CSI 201~ outside paste state: ignore (shouldn't happen normally)
 
 			// xterm modifyOtherKeys encodes modified keys as CSI 27;<mod>;<code>~.
