@@ -76,14 +76,17 @@ func (b *Backend) SetInputFeatures(f backend.InputFeatures) error {
 	// terminal receives them; tmux itself already decodes many modified keys when
 	// extended-keys is enabled and will ignore the payload otherwise. Unsupported
 	// terminals ignore these private sequences, so enabling the feature is safe
-	// but still best-effort.
+	// but still best-effort. Ask for the Kitty flags without passthrough: the
+	// decoder needs the mode of the terminal sending input, which may be tmux.
+	const queryKittyFlags = "\x1b[?u"
 	if f.ModifiedKeys && !b.inputFeats.modifiedKeys {
-		if _, err := b.w.WriteString(tmuxPassthroughIfNeeded("\x1b[>1u\x1b[>4;2m")); err != nil {
+		if _, err := b.w.WriteString(tmuxPassthroughIfNeeded("\x1b[>1u\x1b[>4;2m") + queryKittyFlags); err != nil {
 			return err
 		}
 
 		b.inputFeats.modifiedKeys = true
 	} else if !f.ModifiedKeys && b.inputFeats.modifiedKeys {
+		// A reply could arrive after Restore or Suspend hands the tty back.
 		if _, err := b.w.WriteString(tmuxPassthroughIfNeeded("\x1b[<u\x1b[>4;0m")); err != nil {
 			return err
 		}

@@ -538,32 +538,92 @@ func TestInputDecoder_CtrlA(t *testing.T) {
 	}
 }
 
-func TestInputDecoder_CSI_ModifiedF1(t *testing.T) {
+func TestInputDecoder_CSI_F1ToF4(t *testing.T) {
 	for _, tc := range []struct {
-		seq string
-		mod event.ModMask
+		name string
+		seq  string
+		key  event.Key
+		mod  event.ModMask
 	}{
-		{"\x1b[1;2P", event.ModShift},
-		{"\x1b[25~", event.ModShift},
-		{"\x1b[1;5P", event.ModCtrl},
+		{"Shift F1", "\x1b[1;2P", event.KeyF1, event.ModShift},
+		{"Ctrl F1", "\x1b[1;5P", event.KeyF1, event.ModCtrl},
+		{"Shift F2", "\x1b[1;2Q", event.KeyF2, event.ModShift},
+		{"Ctrl F2", "\x1b[1;5Q", event.KeyF2, event.ModCtrl},
+		{"Alt F3", "\x1b[1;3R", event.KeyF3, event.ModAlt},
+		{"Ctrl F3", "\x1b[1;5R", event.KeyF3, event.ModCtrl},
+		{"Shift F4", "\x1b[1;2S", event.KeyF4, event.ModShift},
+		{"Alt F4", "\x1b[1;3S", event.KeyF4, event.ModAlt},
+		{"Shift Alt Ctrl F4", "\x1b[1;8S", event.KeyF4, event.ModShift | event.ModAlt | event.ModCtrl},
+		{"bare F2", "\x1b[Q", event.KeyF2, 0},
+		{"bare F4", "\x1b[S", event.KeyF4, 0},
+		{"tilde F1", "\x1b[11~", event.KeyF1, 0},
+		{"tilde F2", "\x1b[12~", event.KeyF2, 0},
+		{"tilde F3", "\x1b[13~", event.KeyF3, 0},
+		{"tilde F4", "\x1b[14~", event.KeyF4, 0},
+		{"tilde Ctrl F4", "\x1b[14;5~", event.KeyF4, event.ModCtrl},
+		{"legacy Shift F1", "\x1b[25~", event.KeyF1, event.ModShift},
+		{"Caps Lock F1", "\x1b[1;65P", event.KeyF1, 0},
+		{"Num Lock F2", "\x1b[1;129Q", event.KeyF2, 0},
+		{"both locks and Shift F4", "\x1b[1;194S", event.KeyF4, event.ModShift},
 	} {
-		d := &InputDecoder{}
-		evs := pushAll(d, []byte(tc.seq))
-		if len(evs) != 1 {
-			t.Fatalf("%q: got %d events, want 1: %#v", tc.seq, len(evs), evs)
-		}
-		if k := ke(t, evs[0], 0); k.Key != event.KeyF1 || k.Mod != tc.mod {
-			t.Errorf("%q: got %#v, want F1 with modifier %d", tc.seq, k, tc.mod)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			var d InputDecoder
+			evs := pushAll(&d, []byte(tc.seq))
+			if len(evs) != 1 {
+				t.Fatalf("got %#v, want one key event", evs)
+			}
+			want := event.KeyEvent{Key: tc.key, Mod: tc.mod}
+			if got := ke(t, evs[0], 0); got != want {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		})
 	}
+}
 
-	// CSI P is not an F1 key without the keyboard parameters.
-	for _, seq := range []string{"\x1b[P", "\x1b[1P", "\x1b[2;2P", "\x1b[1;10P"} {
-		d := &InputDecoder{}
-		evs := pushAll(d, []byte(seq))
-		if len(evs) != len(seq) || ke(t, evs[0], 0).Key != event.KeyEsc {
-			t.Errorf("%q: got %#v, want literal bytes", seq, evs)
-		}
+func TestInputDecoder_CSI_F1ToF4LiteralFallback(t *testing.T) {
+	for _, seq := range []string{
+		"\x1b[P", // Linux console Pause.
+		"\x1b[1P", "\x1b[2;2P", "\x1b[1;10P", "\x1b[1Q", "\x1b[R", "\x1b[2;5R", "\x1b[1;10R", "\x1b[1;65R", "\x1b[24;80R",
+	} {
+		t.Run(seq, func(t *testing.T) {
+			var d InputDecoder
+			evs := pushAll(&d, []byte(seq))
+			if len(evs) != len(seq) || ke(t, evs[0], 0) != (event.KeyEvent{Key: event.KeyEsc}) {
+				t.Fatalf("got %#v, want literal bytes", evs)
+			}
+			for i := 1; i < len(seq); i++ {
+				if got := ke(t, evs[i], i); got != (event.KeyEvent{Key: event.KeyRune, Rune: rune(seq[i])}) {
+					t.Fatalf("byte %d: got %+v, want %q", i, got, seq[i])
+				}
+			}
+		})
+	}
+}
+
+func TestInputDecoder_KittyDisambiguatesFunctionKeys(t *testing.T) {
+	var d InputDecoder
+	for _, tc := range []struct {
+		name string
+		seq  string
+		want event.Event
+	}{
+		{"legacy Shift Enter", "\x1b[13;2~", event.KeyEvent{Key: event.KeyEnter, Mod: event.ModShift}},
+		{"enable reply", "\x1b[?1u", event.TerminalReplyEvent{Sequence: "\x1b[?1u"}},
+		{"bare F1", "\x1b[P", event.KeyEvent{Key: event.KeyF1}},
+		{"cursor position reply", "\x1b[1;2R", event.TerminalReplyEvent{Sequence: "\x1b[1;2R"}},
+		{"Shift F3", "\x1b[13;2~", event.KeyEvent{Key: event.KeyF3, Mod: event.ModShift}},
+		{"Num Lock F3", "\x1b[13;129~", event.KeyEvent{Key: event.KeyF3}},
+		{"Kitty Shift Enter", "\x1b[13;2u", event.KeyEvent{Key: event.KeyEnter, Mod: event.ModShift}},
+		{"disable reply", "\x1b[?0u", event.TerminalReplyEvent{Sequence: "\x1b[?0u"}},
+		{"restored legacy Shift F3", "\x1b[1;2R", event.KeyEvent{Key: event.KeyF3, Mod: event.ModShift}},
+		{"restored legacy Shift Enter", "\x1b[13;2~", event.KeyEvent{Key: event.KeyEnter, Mod: event.ModShift}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evs := pushAll(&d, []byte(tc.seq))
+			if len(evs) != 1 || evs[0] != tc.want {
+				t.Fatalf("got %#v, want %+v", evs, tc.want)
+			}
+		})
 	}
 }
 
@@ -1263,6 +1323,23 @@ func TestInputDecoder_Reset(t *testing.T) {
 	}
 }
 
+func TestInputDecoder_ResetPreservesKittyMode(t *testing.T) {
+	var d InputDecoder
+	if got := pushAll(&d, []byte("\x1b[?1u\x1b[13;")); len(got) != 1 || got[0] != (event.TerminalReplyEvent{Sequence: "\x1b[?1u"}) {
+		t.Fatalf("got %#v, want Kitty reply and a pending key", got)
+	}
+
+	d.Reset()
+	if got := pushAll(&d, []byte("\x1b[13;2~")); len(got) != 1 || got[0] != (event.KeyEvent{Key: event.KeyF3, Mod: event.ModShift}) {
+		t.Fatalf("after reset: got %#v, want Shift+F3", got)
+	}
+
+	_ = d.Finalize(nil)
+	if got := pushAll(&d, []byte("\x1b[13;2~")); len(got) != 1 || got[0] != (event.KeyEvent{Key: event.KeyEnter, Mod: event.ModShift}) {
+		t.Fatalf("after finalizing: got %#v, want Shift+Enter", got)
+	}
+}
+
 func TestInputDecoder_State(t *testing.T) {
 	d := &InputDecoder{}
 
@@ -1852,6 +1929,7 @@ func TestTerminalRepliesStayWholeAcrossInputBoundaries(t *testing.T) {
 		"\x1b]4;15;rgb:ff/ee/dd\x07",
 		"\x1b]7501;?;version=1\x1b\\",
 		"\x1b[?997;2n",
+		"\x1b[?1u",
 		"\x1b[?1;2c",
 		"\x1b_Gi=1;OK\x1b\\",
 		"\x1bP>|Herdr(1.0)\x1b\\",

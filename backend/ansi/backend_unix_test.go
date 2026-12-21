@@ -507,8 +507,8 @@ func TestBackend_UnknownCSI(t *testing.T) {
 
 	go tb.backend.readEvents()
 
-	// CSI with unknown final byte 'Q'
-	if err := tb.writeInput([]byte{0x1b, '[', 'Q'}); err != nil {
+	// CSI with unknown final byte 'X'
+	if err := tb.writeInput([]byte{0x1b, '[', 'X'}); err != nil {
 		t.Fatal(err)
 	}
 	// Small delay to ensure data is written before closing
@@ -517,13 +517,13 @@ func TestBackend_UnknownCSI(t *testing.T) {
 
 	events := tb.readAllEvents(100 * time.Millisecond)
 
-	// Should receive ESC, [, Q as literal events
+	// Should receive ESC, [, X as literal events
 	if len(events) != 3 {
 		t.Fatalf("got %d events, want 3: %#v", len(events), events)
 	}
 
 	expectedKeys := []event.Key{event.KeyEsc, event.KeyRune, event.KeyRune}
-	expectedRunes := []rune{'[', 'Q'}
+	expectedRunes := []rune{'[', 'X'}
 
 	for i := range 3 {
 		ke, ok := events[i].(event.KeyEvent)

@@ -19,7 +19,7 @@ func TestSetInputFeaturesModifiedKeysWritesKittyKeyboardProtocol(t *testing.T) {
 	if err := b.SetInputFeatures(backend.InputFeatures{ModifiedKeys: true}); err != nil {
 		t.Fatalf("enable modified keys: %v", err)
 	}
-	if got, want := out.String(), "\x1b[>1u\x1b[>4;2m"; got != want {
+	if got, want := out.String(), "\x1b[>1u\x1b[>4;2m\x1b[?u"; got != want {
 		t.Fatalf("enable sequence = %q, want %q", got, want)
 	}
 	if !b.inputFeats.modifiedKeys {
@@ -47,7 +47,7 @@ func TestSetInputFeaturesModifiedKeysWritesTmuxPassthroughWhenInsideTmux(t *test
 	if err := b.SetInputFeatures(backend.InputFeatures{ModifiedKeys: true}); err != nil {
 		t.Fatalf("enable modified keys: %v", err)
 	}
-	if got, want := out.String(), "\x1bPtmux;\x1b\x1b[>1u\x1b\x1b[>4;2m\x1b\\"; got != want {
+	if got, want := out.String(), "\x1bPtmux;\x1b\x1b[>1u\x1b\x1b[>4;2m\x1b\\\x1b[?u"; got != want {
 		t.Fatalf("enable sequence = %q, want %q", got, want)
 	}
 

@@ -24,6 +24,9 @@ const maxOSCBytes = 128 * 1024
 // up to 32 digits, well past the int64 range).
 const maxCSIParam = 1 << 20
 
+// Kitty includes Caps Lock and Num Lock in the modifier field.
+const csiLockBits = 64 | 128
+
 // InputDecoder decodes deterministic byte streams into Events (key, mouse, paste).
 //
 // INVARIANT: The decoder must never silently drop bytes.
@@ -32,7 +35,8 @@ const maxCSIParam = 1 << 20
 //  1. Be emitted as one or more literal/semantic Events, or
 //  2. Be replayed in stateGround.
 type InputDecoder struct {
-	state decodeState
+	kittyDisambiguate bool
+	state             decodeState
 
 	utf8Buf  [4]byte
 	utf8N    int
@@ -64,9 +68,9 @@ const (
 	stateStringIntro
 )
 
-// Reset resets the decoder to ground state.
+// Reset discards pending input without changing the negotiated keyboard mode.
 func (d *InputDecoder) Reset() {
-	*d = InputDecoder{}
+	*d = InputDecoder{kittyDisambiguate: d.kittyDisambiguate}
 }
 
 // PushByte processes one byte and appends any generated events to dst.
@@ -118,7 +122,7 @@ func (d *InputDecoder) FlushPending(
 	return dst
 }
 
-// Finalize flushes any incomplete state at end-of-stream.
+// Finalize flushes any incomplete state at end-of-stream and resets the decoder.
 func (d *InputDecoder) Finalize(dst []event.Event) []event.Event {
 	switch d.state {
 	case stateEsc:
@@ -158,7 +162,7 @@ func (d *InputDecoder) Finalize(dst []event.Event) []event.Event {
 	default:
 	}
 
-	d.Reset()
+	*d = InputDecoder{}
 
 	return dst
 }
@@ -181,6 +185,12 @@ func dispatchCSI(final byte) event.Key {
 		return event.KeyShiftTab
 	case 'P':
 		return event.KeyF1
+	case 'Q':
+		return event.KeyF2
+	case 'R':
+		return event.KeyF3
+	case 'S':
+		return event.KeyF4
 	default:
 		return event.KeyNone
 	}
@@ -232,6 +242,12 @@ func dispatchCSITilde(p0 int) event.Key {
 		return event.KeyPageUp
 	case 6:
 		return event.KeyPageDown
+	case 11:
+		return event.KeyF1
+	case 12:
+		return event.KeyF2
+	case 14:
+		return event.KeyF4
 	case 15:
 		return event.KeyF5
 	case 17:
@@ -686,11 +702,18 @@ func parseCSIParams3(buf []byte) (p0, p1, p2, n int, ok bool) {
 
 // acceptsCSIKey reports whether the CSI final byte and parsed param shape are
 // keyboard-shaped enough to normalize semantically rather than preserve literally.
-func acceptsCSIKey(final byte, p0, mod, n int) bool {
+func (d *InputDecoder) acceptsCSIKey(final byte, p0, mod, n int) bool {
 	switch final {
-	case 'P':
-		// xterm and tmux use CSI 1;<mod> P for modified F1.
-		return n == 2 && p0 == 1 && mod >= 2 && mod <= 8
+	case 'R':
+		// Legacy modified F3 overlaps with cursor position reports.
+		return !d.kittyDisambiguate && n == 2 && p0 == 1 && mod >= 2 && mod <= 8
+	case 'P', 'Q', 'S':
+		if n == 0 {
+			// Bare CSI P is also Pause on the Linux console.
+			return final != 'P' || d.kittyDisambiguate
+		}
+		const allowed = 1 | 2 | 4 | csiLockBits // Shift, Alt, Ctrl and locks.
+		return n == 2 && p0 == 1 && mod >= 2 && (mod-1)&^allowed == 0
 	case 'A', 'B', 'C', 'D':
 		// Accept: CSI A, CSI 1 A, CSI 1;<mod> A
 		switch n {
@@ -771,7 +794,14 @@ func (d *InputDecoder) pushCSI(
 	// Final byte: 0x40..0x7E
 	if b >= 0x40 && b <= 0x7E {
 		params := string(d.csiBuf[:d.csiN])
-		if (b == 'n' && (params == "?997;1" || params == "?997;2")) ||
+		kittyReply := false
+		if b == 'u' && strings.HasPrefix(params, "?") {
+			if flags, err := strconv.ParseUint(params[1:], 10, 32); err == nil {
+				d.kittyDisambiguate = flags&1 != 0
+				kittyReply = true
+			}
+		}
+		if kittyReply || (b == 'n' && (params == "?997;1" || params == "?997;2")) ||
 			(b == 'c' && deviceAttributes.MatchString(params)) {
 			d.state = stateGround
 			d.csiN = 0
@@ -798,12 +828,6 @@ func (d *InputDecoder) pushCSI(
 
 				return dst
 			}
-			// rxvt and the Linux console send CSI 25~ for Shift+F1.
-			if ok && n == 1 && p0 == 25 {
-				d.state = stateGround
-				d.csiN = 0
-				return append(dst, event.KeyEvent{Key: event.KeyF1, Mod: event.ModShift})
-			}
 
 			// CSI 201~ outside paste state: ignore (shouldn't happen normally)
 
@@ -826,11 +850,33 @@ func (d *InputDecoder) pushCSI(
 		}
 
 		p0, p1, n, ok := parseCSIParams2(d.csiBuf[:d.csiN])
-		if ok && acceptsCSIKey(b, p0, p1, n) {
+		// Kitty uses CSI 13~ for F3, so CSI row;col R is only a reply in this mode.
+		if b == 'R' && d.kittyDisambiguate && ok && n == 2 && p0 > 0 && p1 > 0 && !strings.ContainsRune(params, ':') {
+			d.state = stateGround
+			d.csiN = 0
+
+			return append(dst, event.TerminalReplyEvent{Sequence: "\x1b[" + params + "R"})
+		}
+
+		if ok && d.acceptsCSIKey(b, p0, p1, n) {
 			mod := csiModToMask(p1, n)
 
 			if b == '~' {
-				if key := dispatchCSITilde(p0); key != event.KeyNone {
+				key := dispatchCSITilde(p0)
+				switch p0 {
+				case 13:
+					// Some terminals use CSI 13;<mod>~ for modified Enter.
+					// In Kitty disambiguate mode, Enter uses CSI u instead.
+					if n == 1 || d.kittyDisambiguate {
+						key = event.KeyF3
+					}
+				case 25:
+					// rxvt and the Linux console send CSI 25~ for Shift+F1.
+					if n == 1 {
+						key, mod = event.KeyF1, event.ModShift
+					}
+				}
+				if key != event.KeyNone {
 					d.state = stateGround
 					d.csiN = 0
 
