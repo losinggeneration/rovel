@@ -37,57 +37,50 @@ func WidthRune(r rune) int {
 	return cellwidth.RuneWidth(r)
 }
 
+// FitPrefix returns the byte offset and cell width of the prefix that fits in
+// maxCols cells, and whether any text was clipped.
 func FitPrefix(s string, maxCols int) (endByte int, cols int, clipped bool) {
+	endByte, cols, _ = fitPrefix(s, maxCols)
+	return endByte, cols, endByte < len(s)
+}
+
+func fitPrefix(s string, maxCols int) (end, cols, ellipsisEnd int) {
 	if maxCols <= 0 {
-		return 0, 0, len(s) > 0
+		return 0, 0, 0
 	}
 
-	width := 0
-
-	i := 0
-	for i < len(s) {
-		next := NextCluster(s, i)
-		if next <= i {
+	for end < len(s) {
+		next := NextCluster(s, end)
+		if next <= end {
 			break
 		}
 
-		clusterW := WidthBetween(s, i, next)
-		if width == 0 && clusterW > maxCols {
-			return 0, 0, true
+		w := WidthBetween(s, end, next)
+		if cols+w > maxCols {
+			if cols == 0 {
+				return 0, 0, 0
+			}
+			break
 		}
 
-		if width+clusterW > maxCols {
-			return i, width, true
+		end, cols = next, cols+w
+		// Keep the last prefix with room for an ellipsis. As with FitPrefix,
+		// don't keep a zero-width prefix if the first visible cluster won't fit.
+		if cols > 0 && cols < maxCols {
+			ellipsisEnd = end
 		}
-
-		width += clusterW
-		i = next
 	}
 
-	return i, width, i < len(s)
+	return end, cols, ellipsisEnd
 }
 
+// Truncate returns a prefix that fits in maxCols cells. It adds an ellipsis
+// only when the text was clipped and there is room for at least one cell.
 func Truncate(s string, maxCols int, ellipsis bool) string {
-	if maxCols <= 0 {
-		return ""
+	end, _, ellipsisEnd := fitPrefix(s, maxCols)
+	if ellipsis && maxCols > 0 && end < len(s) {
+		return s[:ellipsisEnd] + "…"
 	}
 
-	ellipsisWidth := 0
-	if ellipsis {
-		ellipsisWidth = 1
-		if maxCols < ellipsisWidth {
-			return ""
-		}
-	}
-
-	endByte, _, clipped := FitPrefix(s, maxCols-ellipsisWidth)
-	if !clipped {
-		return s[:endByte]
-	}
-
-	if ellipsis {
-		return s[:endByte] + "…"
-	}
-
-	return s[:endByte]
+	return s[:end]
 }
