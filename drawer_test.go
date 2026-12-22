@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/geom"
 	"github.com/losinggeneration/rovel/render"
 	"github.com/losinggeneration/rovel/style"
@@ -59,5 +60,46 @@ func TestDrawRichTextClippingAndOutput(t *testing.T) {
 		if !strings.Contains(output.String(), "a\u0301") || width >= 3 && !strings.Contains(output.String(), "👩\u200d💻") {
 			t.Fatal("ANSI output lost grapheme")
 		}
+	}
+}
+
+func TestSetCursorStyle(t *testing.T) {
+	tests := []struct {
+		name string
+		set  func(d Drawer)
+		want backend.Cursor
+	}{
+		{
+			name: "SetCursor keeps the terminal's shape",
+			set:  func(d Drawer) { d.(CursorStyleDrawer).SetCursor(geom.Point{X: 2, Y: 1}) },
+			want: backend.Cursor{Position: geom.Point{X: 2, Y: 1}, Visible: true},
+		},
+		{
+			name: "a blinking bar",
+			set:  func(d Drawer) { d.(CursorStyleDrawer).SetCursorStyle(geom.Point{X: 2, Y: 1}, CursorBar, true) },
+			want: backend.Cursor{Position: geom.Point{X: 2, Y: 1}, Visible: true, Shape: CursorBar, Blink: true},
+		},
+		{
+			name: "blink needs a shape",
+			set:  func(d Drawer) { d.(CursorStyleDrawer).SetCursorStyle(geom.Point{X: 2, Y: 1}, CursorDefault, true) },
+			want: backend.Cursor{Position: geom.Point{X: 2, Y: 1}, Visible: true},
+		},
+		{
+			name: "outside the clip it is ignored",
+			set: func(d Drawer) {
+				d.WithClip(geom.Rect{W: 1, H: 1}, func(cd Drawer) {
+					cd.(CursorStyleDrawer).SetCursorStyle(geom.Point{X: 2, Y: 1}, CursorBlock, false)
+				})
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newCellRenderer(geom.Size{W: 4, H: 2}).Frame(geom.Size{W: 4, H: 2}, style.Style{}).(*cellFrame)
+			tt.set(f.Drawer())
+			if f.cursor != tt.want {
+				t.Errorf("cursor = %+v, want %+v", f.cursor, tt.want)
+			}
+		})
 	}
 }

@@ -150,17 +150,8 @@ type viewFocusable interface {
 	Focusable() bool
 }
 
-// transportWriter adapts a backend.ANSITransport to io.Writer.
-type transportWriter struct {
-	t backend.ANSITransport
-}
-
 type actionHandler interface {
 	HandleAction(act action.Action, ctx *Ctx) bool
-}
-
-func (w *transportWriter) Write(p []byte) (int, error) {
-	return w.t.Write(p)
 }
 
 // New creates a new App with the given options.

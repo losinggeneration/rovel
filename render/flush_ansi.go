@@ -4,13 +4,17 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
+	"strings"
 
 	"github.com/losinggeneration/rovel/backend"
 	"github.com/losinggeneration/rovel/style"
 )
 
 type ANSIFlusher struct {
-	w *bufio.Writer
+	w           *bufio.Writer
+	flushOutput func() error
 
 	curX int
 	curY int
@@ -23,10 +27,36 @@ type ANSIFlusher struct {
 	// positioning (CUP). Used for inline rendering anchored at the cursor
 	// position at startup rather than the top of the terminal.
 	relative bool
+
+	shapeParam   int // last queued DECSCUSR style; -1 if a flush lost it
+	shapePending bool
+	shapeReset   int // terminal-specific DECSCUSR reset parameter
 }
 
+// NewANSIFlusher buffers ANSI output to w. If w has a Flush method, Flush
+// and PresentCursor also drain that buffer.
 func NewANSIFlusher(w io.Writer) *ANSIFlusher {
-	return &ANSIFlusher{w: bufio.NewWriterSize(w, 64*1024)}
+	f := &ANSIFlusher{w: bufio.NewWriterSize(w, 64*1024), shapeReset: cursorShapeReset()}
+	if output, ok := w.(interface{ Flush() error }); ok {
+		f.flushOutput = output.Flush
+	}
+	return f
+}
+
+func cursorShapeReset() int {
+	// XTerm uses 0 for blinking block. Patch 411 added 7 to restore the
+	// configured shape and blink. TERM keeps us from sending it to tmux.
+	term := os.Getenv("TERM")
+	if term == "xterm" || strings.HasPrefix(term, "xterm-") {
+		version := os.Getenv("XTERM_VERSION")
+		if start := strings.LastIndexByte(version, '('); start >= 0 {
+			patch, ok := strings.CutSuffix(version[start+1:], ")")
+			if n, err := strconv.Atoi(patch); ok && err == nil && n >= 411 {
+				return 7
+			}
+		}
+	}
+	return 0 // Best effort: other terminals may treat 0 as blinking block too.
 }
 
 // ResetStyle resets the style tracking state.
@@ -334,9 +364,17 @@ func (f *ANSIFlusher) ParkBottom(row int) error {
 	return nil
 }
 
-// Flush flushes the underlying buffer.
+// Flush drains both the flusher and any buffered output writer.
 func (f *ANSIFlusher) Flush() error {
-	return f.w.Flush()
+	err := f.w.Flush()
+	if err == nil && f.flushOutput != nil {
+		err = f.flushOutput()
+	}
+	if err != nil && f.shapePending {
+		f.shapeParam = -1
+	}
+	f.shapePending = false
+	return err
 }
 
 func (f *ANSIFlusher) moveCursorTo(y, x int) error {
@@ -453,10 +491,58 @@ func (f *ANSIFlusher) Raw(y, x int, s string) error {
 	return f.w.Flush()
 }
 
+// decscusr returns the DECSCUSR (CSI Ps SP q) parameter for a shape: odd
+// numbers blink, and 0 requests a terminal-specific reset.
+func decscusr(shape backend.CursorShape, blink bool) int {
+	var n int
+	switch shape {
+	case backend.CursorBlock:
+		n = 2
+	case backend.CursorUnderline:
+		n = 4
+	case backend.CursorBar:
+		n = 6
+	default:
+		return 0
+	}
+	if blink {
+		n--
+	}
+	return n
+}
+
+// SetCursorShape queues DECSCUSR when the shape changes. An app that never
+// asks for a shape sends nothing.
+func (f *ANSIFlusher) SetCursorShape(shape backend.CursorShape, blink bool) error {
+	param := decscusr(shape, blink)
+	if param == f.shapeParam {
+		return nil
+	}
+	wire := param
+	if param == 0 {
+		wire = f.shapeReset
+	}
+	if _, err := fmt.Fprintf(f.w, "\x1b[%d q", wire); err != nil {
+		return err
+	}
+	f.shapeParam = param
+	f.shapePending = true
+	return nil
+}
+
+// ResetCursorShape queues a best-effort reset if the cursor shape was changed.
+// Call it before handing the terminal to someone else.
+func (f *ANSIFlusher) ResetCursorShape() error {
+	return f.SetCursorShape(backend.CursorDefault, false)
+}
+
 // PresentCursor restores the insertion point after cell and raw output.
 func (f *ANSIFlusher) PresentCursor(cursor backend.Cursor) error {
 	if cursor.Visible {
 		if err := f.moveCursorTo(cursor.Position.Y, cursor.Position.X); err != nil {
+			return err
+		}
+		if err := f.SetCursorShape(cursor.Shape, cursor.Blink); err != nil {
 			return err
 		}
 		if err := f.ShowCursor(); err != nil {

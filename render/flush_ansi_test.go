@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -742,5 +743,133 @@ func TestANSIFlusher_EraseOnlyDisplacedWideCells(t *testing.T) {
 				t.Fatalf("front mismatch at %d", x)
 			}
 		}
+	}
+}
+
+func TestDecscusr(t *testing.T) {
+	tests := []struct {
+		name  string
+		shape backend.CursorShape
+		blink bool
+		want  int
+	}{
+		{name: "terminal default", shape: backend.CursorDefault, want: 0},
+		{name: "default ignores blink", shape: backend.CursorDefault, blink: true, want: 0},
+		{name: "blinking block", shape: backend.CursorBlock, blink: true, want: 1},
+		{name: "steady block", shape: backend.CursorBlock, want: 2},
+		{name: "blinking underline", shape: backend.CursorUnderline, blink: true, want: 3},
+		{name: "steady underline", shape: backend.CursorUnderline, want: 4},
+		{name: "blinking bar", shape: backend.CursorBar, blink: true, want: 5},
+		{name: "steady bar", shape: backend.CursorBar, want: 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := decscusr(tt.shape, tt.blink); got != tt.want {
+				t.Errorf("decscusr(%d, %v) = %d, want %d", tt.shape, tt.blink, got, tt.want)
+			}
+		})
+	}
+}
+
+var decscusrPattern = regexp.MustCompile(`\x1b\[\d q`)
+
+// PresentCursor sends DECSCUSR only when the shape changes, and never for an
+// app that keeps the terminal's own shape.
+func TestPresentCursorShape(t *testing.T) {
+	t.Setenv("XTERM_VERSION", "")
+	at := geom.Point{X: 1, Y: 1}
+	tests := []struct {
+		name    string
+		cursors []backend.Cursor
+		want    []string // what each PresentCursor sends with DECSCUSR, or ""
+	}{
+		{
+			name:    "terminal default sends nothing",
+			cursors: []backend.Cursor{{Position: at, Visible: true}, {Position: at, Visible: true, Blink: true}},
+			want:    []string{"", ""},
+		},
+		{
+			name: "a shape is sent once",
+			cursors: []backend.Cursor{
+				{Position: at, Visible: true, Shape: backend.CursorBar},
+				{Position: at, Visible: true, Shape: backend.CursorBar},
+				{Position: at, Visible: true, Shape: backend.CursorBar, Blink: true},
+			},
+			want: []string{"\x1b[6 q", "", "\x1b[5 q"},
+		},
+		{
+			name: "back to the terminal default",
+			cursors: []backend.Cursor{
+				{Position: at, Visible: true, Shape: backend.CursorBlock},
+				{Position: at, Visible: true},
+			},
+			want: []string{"\x1b[2 q", "\x1b[0 q"},
+		},
+		{
+			name: "a hidden cursor keeps the shape",
+			cursors: []backend.Cursor{
+				{Position: at, Visible: true, Shape: backend.CursorUnderline},
+				{},
+				{Position: at, Visible: true, Shape: backend.CursorUnderline},
+			},
+			want: []string{"\x1b[4 q", "", ""},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			f := NewANSIFlusher(&buf)
+			for i, c := range tt.cursors {
+				buf.Reset()
+				if err := f.PresentCursor(c); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Flush(); err != nil {
+					t.Fatal(err)
+				}
+				got := decscusrPattern.FindString(buf.String())
+				if got != tt.want[i] {
+					t.Errorf("cursor %d sent %q, want %q (all: %q)", i, got, tt.want[i], buf.String())
+				}
+			}
+		})
+	}
+}
+
+func TestResetCursorShape(t *testing.T) {
+	t.Setenv("XTERM_VERSION", "")
+	var buf bytes.Buffer
+	f := NewANSIFlusher(&buf)
+	if err := f.ResetCursorShape(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("reset without a shape sent %q", buf.String())
+	}
+	if err := f.SetCursorShape(backend.CursorBar, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ResetCursorShape(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); got != "\x1b[6 q\x1b[0 q" {
+		t.Fatalf("sent %q", got)
+	}
+	// After the reset, the shape is sent again, as after a resume.
+	buf.Reset()
+	if err := f.SetCursorShape(backend.CursorBar, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := buf.String(); got != "\x1b[6 q" {
+		t.Fatalf("after the reset sent %q", got)
 	}
 }

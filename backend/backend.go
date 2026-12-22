@@ -133,10 +133,25 @@ type FrameCell struct {
 	WideCont bool
 }
 
-// Cursor is the visible text insertion point in screen coordinates.
+// CursorShape is the shape of the cursor. The zero value, CursorDefault,
+// requests no override. Returning to it after an override is best-effort.
+type CursorShape uint8
+
+const (
+	CursorDefault CursorShape = iota
+	CursorBlock
+	CursorUnderline
+	CursorBar
+)
+
+// Cursor is the visible text insertion point in screen coordinates. Shape and
+// Blink are requests; a backend that can't show them shows its usual cursor.
+// Blink only applies with a Shape other than CursorDefault.
 type Cursor struct {
 	Position geom.Point
 	Visible  bool
+	Shape    CursorShape
+	Blink    bool
 }
 
 // CellFrame is a presented logical cell frame.

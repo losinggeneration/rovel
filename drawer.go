@@ -39,6 +39,26 @@ type CursorDrawer interface {
 	SetCursor(pos geom.Point)
 }
 
+// CursorShape is the shape of the cursor. CursorDefault requests no override;
+// returning to it after an override is best-effort.
+type CursorShape = backend.CursorShape
+
+// Cursor shapes re-exported for convenience.
+const (
+	CursorDefault   = backend.CursorDefault
+	CursorBlock     = backend.CursorBlock
+	CursorUnderline = backend.CursorUnderline
+	CursorBar       = backend.CursorBar
+)
+
+// CursorStyleDrawer is a CursorDrawer that can also ask for the shape of the
+// cursor and whether it blinks. SetCursor is SetCursorStyle with
+// CursorDefault.
+type CursorStyleDrawer interface {
+	CursorDrawer
+	SetCursorStyle(pos geom.Point, shape CursorShape, blink bool)
+}
+
 type rawDraw struct {
 	pos  geom.Point
 	text string
@@ -69,6 +89,10 @@ func CellDrawerOf(d Drawer) (CellDrawer, bool) {
 }
 
 func (d *painterDrawer) SetCursor(pos geom.Point) {
+	d.SetCursorStyle(pos, CursorDefault, false)
+}
+
+func (d *painterDrawer) SetCursorStyle(pos geom.Point, shape CursorShape, blink bool) {
 	if d.cursor == nil {
 		return
 	}
@@ -76,7 +100,7 @@ func (d *painterDrawer) SetCursor(pos geom.Point) {
 	pos.X += x
 	pos.Y += y
 	if d.p.ClipRect().Contains(pos) {
-		*d.cursor = backend.Cursor{Position: pos, Visible: true}
+		*d.cursor = backend.Cursor{Position: pos, Visible: true, Shape: shape, Blink: blink && shape != CursorDefault}
 	}
 }
 

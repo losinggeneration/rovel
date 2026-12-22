@@ -174,7 +174,7 @@ type ansiPresenter struct {
 func newANSIPresenter(t backend.ANSITransport, mode backend.TerminalMode, clearOnExit bool) *ansiPresenter {
 	return &ansiPresenter{
 		transport:   t,
-		flusher:     render.NewANSIFlusher(&transportWriter{t: t}),
+		flusher:     render.NewANSIFlusher(t),
 		mode:        mode,
 		clearOnExit: clearOnExit,
 	}
@@ -239,23 +239,18 @@ func (p *ansiPresenter) RestoreScreen() error {
 		}
 	}
 
+	// Reset the shape before showing the cursor for the shell.
+	if err := p.flusher.ResetCursorShape(); err != nil {
+		return err
+	}
+
 	err := p.flusher.ShowCursor()
 	if err != nil {
 		return err
 	}
 
-	// Drain the flusher's buffer into the transport...
-	if err := p.flusher.Flush(); err != nil {
-		return err
-	}
-
-	// ...and the transport to the terminal. The flusher's Flush only reaches
-	// the backend's buffered writer; without this second push the teardown
-	// stays in userspace. That is harmless on the exit path (the backend's
-	// Restore flushes again) but fatal on suspend: the process stops
-	// immediately after RestoreScreen returns, and the terminal keeps showing
-	// the app's frozen UI until resume — the suspend looks like a no-op.
-	return p.transport.Flush()
+	// Flush all the way to the terminal before the process can suspend.
+	return p.flusher.Flush()
 }
 
 func (p *ansiPresenter) ResetCursor() {
@@ -289,10 +284,7 @@ func (p *ansiPresenter) PresentFrame(frame runtimeFrame) error {
 		}
 	}
 
-	if err := p.flusher.PresentCursor(f.cursor); err != nil {
-		return err
-	}
-	return p.transport.Flush()
+	return p.flusher.PresentCursor(f.cursor)
 }
 
 type cellFramePresenter struct {

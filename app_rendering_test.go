@@ -3,6 +3,7 @@ package rovel
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/losinggeneration/rovel/backend"
@@ -18,6 +19,8 @@ type fakeANSITransport struct {
 	pending []byte
 	visible []byte
 	flushes int
+
+	nextFlushErr error
 }
 
 func (f *fakeANSITransport) Write(p []byte) (int, error) {
@@ -28,6 +31,12 @@ func (f *fakeANSITransport) Write(p []byte) (int, error) {
 
 func (f *fakeANSITransport) Flush() error {
 	f.flushes++
+	if f.nextFlushErr != nil {
+		err := f.nextFlushErr
+		f.nextFlushErr = nil
+		f.pending = nil
+		return err
+	}
 	f.visible = append(f.visible, f.pending...)
 	f.pending = nil
 
@@ -263,5 +272,56 @@ func TestCursorOnlyFramePreservesTransportErrors(t *testing.T) {
 		if err := presenter.PresentFrame(frame); !errors.Is(err, failure) {
 			t.Fatalf("error=%v want %v", err, failure)
 		}
+	}
+}
+
+// Teardown sends the reset before showing the cursor, even on retry. An app
+// that never requested a shape leaves it alone.
+func TestRestoreScreenResetsCursorShape(t *testing.T) {
+	tests := []struct {
+		name, term, xtermVersion string
+		shape                    CursorShape
+		want                     string
+	}{
+		{name: "terminal default", shape: CursorDefault},
+		{name: "generic reset", shape: CursorBar, want: "\x1b[0 q\x1b[?25h"},
+		{name: "XTerm reset", term: "xterm-256color", xtermVersion: "XTerm(411)", shape: CursorBar, want: "\x1b[7 q\x1b[?25h"},
+		{name: "older XTerm", term: "xterm-256color", xtermVersion: "XTerm(410)", shape: CursorBar, want: "\x1b[0 q\x1b[?25h"},
+		{name: "tmux inside XTerm", term: "tmux-256color", xtermVersion: "XTerm(411)", shape: CursorBar, want: "\x1b[0 q\x1b[?25h"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TERM", tt.term)
+			t.Setenv("XTERM_VERSION", tt.xtermVersion)
+			ft := &fakeANSITransport{}
+			p := newANSIPresenter(ft, backend.ModeRaw, false)
+			if err := p.InitScreen(geom.Size{W: 4, H: 2}); err != nil {
+				t.Fatal(err)
+			}
+			frame := newCellRenderer(geom.Size{W: 4, H: 2}).Frame(geom.Size{W: 4, H: 2}, style.Style{})
+			frame.Drawer().(CursorStyleDrawer).SetCursorStyle(geom.Point{X: 1, Y: 1}, tt.shape, false)
+			if err := p.PresentFrame(frame); err != nil {
+				t.Fatal(err)
+			}
+			if tt.shape == CursorBar && !bytes.Contains(ft.visible, []byte("\x1b[6 q")) {
+				t.Fatalf("setup did not present a steady bar: %q", ft.visible)
+			}
+			ft.visible = nil
+			failure := errors.New("teardown bytes lost")
+			ft.nextFlushErr = failure
+			if err := p.RestoreScreen(); !errors.Is(err, failure) {
+				t.Fatalf("failed teardown: got %v, want %v", err, failure)
+			}
+			if err := p.RestoreScreen(); err != nil {
+				t.Fatalf("teardown retry: %v", err)
+			}
+			got := string(ft.visible)
+			if tt.want == "" && strings.Contains(got, " q") {
+				t.Errorf("an app without a shape sent DECSCUSR: %q", got)
+			}
+			if tt.want != "" && !strings.Contains(got, tt.want) {
+				t.Errorf("teardown %q doesn't reset the shape before showing the cursor (%q)", got, tt.want)
+			}
+		})
 	}
 }
