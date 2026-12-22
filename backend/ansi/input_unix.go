@@ -351,6 +351,16 @@ func interpretSingleByte(dst []event.Event, b byte) []event.Event {
 		})
 	}
 
+	// Legacy terminals can send the same control byte for different shortcuts.
+	// Use Ctrl+Space for NUL and Ctrl+\, Ctrl+], Ctrl+^, and Ctrl+_ for 0x1C-0x1F.
+	if b == 0x00 {
+		return append(dst, event.KeyEvent{Key: event.KeyRune, Rune: ' ', Mod: event.ModCtrl})
+	}
+
+	if b >= 0x1C && b <= 0x1F {
+		return append(dst, event.KeyEvent{Key: event.KeyRune, Rune: rune(b + 0x40), Mod: event.ModCtrl})
+	}
+
 	// Printable ASCII range (space through ~, excluding DEL)
 	if b >= 0x20 && b < 0x7f {
 		return append(dst, event.KeyEvent{

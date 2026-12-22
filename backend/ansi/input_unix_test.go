@@ -522,6 +522,43 @@ func TestInputDecoder_CSI_PlainHomeEnd(t *testing.T) {
 	}
 }
 
+func TestInputDecoder_ControlBytesAfterLetters(t *testing.T) {
+	tests := []struct {
+		name string
+		b    byte
+		csiu string
+		r    rune
+	}{
+		{name: "Ctrl+Space", b: 0x00, csiu: "\x1b[32;5u", r: ' '},
+		{name: "Ctrl+Backslash", b: 0x1c, csiu: "\x1b[92;5u", r: '\\'},
+		{name: "Ctrl+]", b: 0x1d, csiu: "\x1b[93;5u", r: ']'},
+		{name: "Ctrl+^", b: 0x1e, csiu: "\x1b[94;5u", r: '^'},
+		{name: "Ctrl+_", b: 0x1f, csiu: "\x1b[95;5u", r: '_'},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := event.KeyEvent{Key: event.KeyRune, Rune: tt.r, Mod: event.ModCtrl}
+
+			raw := pushAll(&InputDecoder{}, []byte{tt.b})
+			if len(raw) != 1 || ke(t, raw[0], 0) != want {
+				t.Fatalf("byte %#02x = %#v, want %#v", tt.b, raw, want)
+			}
+
+			csiu := pushAll(&InputDecoder{}, []byte(tt.csiu))
+			if len(csiu) != 1 || ke(t, csiu[0], 0) != want {
+				t.Fatalf("%q = %#v, want %#v", tt.csiu, csiu, want)
+			}
+
+			// As with ESC before Ctrl+letter bytes, ESC stays its own key.
+			esc := pushAll(&InputDecoder{}, []byte{0x1b, tt.b})
+			if len(esc) != 2 || ke(t, esc[0], 0).Key != event.KeyEsc || ke(t, esc[1], 1) != want {
+				t.Fatalf("ESC %#02x = %#v, want KeyEsc then %#v", tt.b, esc, want)
+			}
+		})
+	}
+}
+
 func TestInputDecoder_CtrlA(t *testing.T) {
 	d := &InputDecoder{}
 
