@@ -288,3 +288,16 @@ func TestScrollView_ScrollbarHidden(t *testing.T) {
 		t.Errorf("expected child width 20, got %d", child.rect.W)
 	}
 }
+
+func TestScrollbarHeightOneClickDoesNotPanic(t *testing.T) {
+	var got []int
+	s := NewScrollbar(ScrollbarOpts{ContentSize: 100, ViewSize: 10, OnScroll: func(pos int, _ *rovel.Ctx) { got = append(got, pos) }})
+	s.Layout(geom.Rect{X: 0, Y: 5, W: 1, H: 1})
+
+	for _, y := range []int{4, 6} {
+		s.Handle(rovel.MouseEvent{X: 0, Y: y, Button: rovel.MouseButtonLeft, Action: rovel.MousePress}, &rovel.Ctx{})
+	}
+	if len(got) != 2 || got[0] != 0 || got[1] != 90 {
+		t.Fatalf("positions=%v, want [0 90]", got)
+	}
+}

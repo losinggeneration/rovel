@@ -135,7 +135,14 @@ func (s *Scrollbar) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 			s.dragStartPos = s.position
 		} else {
 			maxS := s.maxScroll()
-			newPos := clickY * maxS / (s.rect.H - 1)
+
+			var newPos int
+			if s.rect.H > 1 {
+				newPos = clickY * maxS / (s.rect.H - 1)
+			} else if clickY > 0 {
+				newPos = maxS
+			}
+
 			newPos = max(0, min(newPos, maxS))
 
 			s.position = newPos
