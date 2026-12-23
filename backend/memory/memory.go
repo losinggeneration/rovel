@@ -34,6 +34,7 @@ var (
 	_ backend.CapabilityReporter  = (*Backend)(nil)
 	_ backend.InputFeatureEnabler = (*Backend)(nil)
 	_ backend.CellFrameSink       = (*Backend)(nil)
+	_ backend.Releaser            = (*Backend)(nil)
 )
 
 // New creates a memory backend with the given initial size.
@@ -190,4 +191,9 @@ func (b *Backend) Features() backend.InputFeatures {
 	defer b.mu.Unlock()
 
 	return b.features
+}
+
+// Release calls fn. There is no terminal to hand over.
+func (b *Backend) Release(fn func() error) error {
+	return fn()
 }

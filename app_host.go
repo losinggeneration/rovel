@@ -21,6 +21,8 @@ type runtimeHost interface {
 	Signals() <-chan backend.LifecycleSignal
 	Suspendable() bool
 	Suspend() error
+	Releasable() bool
+	Release(fn func() error) error
 }
 
 type appHost struct {
@@ -119,6 +121,25 @@ func (h *appHost) Suspend() error {
 	}
 
 	return sc.Suspend()
+}
+
+// Releasable reports whether the backend can hand the terminal to another
+// program while the process keeps running.
+func (h *appHost) Releasable() bool {
+	_, ok := h.raw.(backend.Releaser)
+
+	return ok
+}
+
+// Release runs fn with the terminal handed back, returning
+// ErrSuspendUnsupported when the backend does not implement backend.Releaser.
+func (h *appHost) Release(fn func() error) error {
+	r, ok := h.raw.(backend.Releaser)
+	if !ok {
+		return ErrSuspendUnsupported
+	}
+
+	return r.Release(fn)
 }
 
 // ErrTerminalTransportUnavailable means the backend has no ANSI byte transport.

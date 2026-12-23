@@ -172,6 +172,7 @@ type ansiPresenter struct {
 	regionH     int // inline-region height, set in InitScreen for cbreak
 	screenH     int // render height in raw mode, for teardown cursor parking
 	clearOnExit bool
+	altScreen   bool // raw mode only
 }
 
 func newANSIPresenter(t backend.ANSITransport, mode backend.TerminalMode, clearOnExit bool) *ansiPresenter {
@@ -183,7 +184,16 @@ func newANSIPresenter(t backend.ANSITransport, mode backend.TerminalMode, clearO
 	}
 }
 
+const (
+	enterAltScreen = "\x1b[?1049h"
+	leaveAltScreen = "\x1b[?1049l"
+)
+
 func (p *ansiPresenter) InitScreen(size geom.Size) error {
+	// Whatever SGR the terminal had (a program run by Release may have left
+	// any), the flusher must not assume its last one is still active.
+	p.flusher.ResetStyle()
+
 	if p.mode == backend.ModeCBreak {
 		// Create an inline region of size.H rows anchored at the current
 		// cursor position. Relative positioning keeps the region stable.
@@ -195,6 +205,12 @@ func (p *ansiPresenter) InitScreen(size geom.Size) error {
 	} else {
 		// Raw mode: clear the screen so rendering starts from a blank state.
 		p.screenH = size.H
+
+		if p.altScreen {
+			if _, err := p.transport.Write([]byte(enterAltScreen)); err != nil {
+				return err
+			}
+		}
 
 		if err := p.flusher.ClearScreen(); err != nil {
 			return err
@@ -254,6 +270,19 @@ func (p *ansiPresenter) RestoreScreen() error {
 	err := p.flusher.ShowCursor()
 	if err != nil {
 		return err
+	}
+
+	// Leave the alternate screen last, so the parking and cursor resets above
+	// happen on it and the shell's screen comes back as it was. They're still
+	// in the flusher's buffer, so push them out first.
+	if p.mode != backend.ModeCBreak && p.altScreen && p.screenH > 0 {
+		if err := p.flusher.Flush(); err != nil {
+			return err
+		}
+
+		if _, err := p.transport.Write([]byte(leaveAltScreen)); err != nil {
+			return err
+		}
 	}
 
 	// Flush all the way to the terminal before the process can suspend.
@@ -339,13 +368,14 @@ func (p *cellFramePresenter) PresentFrame(frame runtimeFrame) error {
 
 // presenterForBackend chooses the presenter for b. ANSI output resolves every
 // color to capability, including colors that didn't come from the theme.
-func presenterForBackend(b backend.Backend, mode backend.TerminalMode, clearOnExit bool, capability style.Capability) (runtimePresenter, error) {
+func presenterForBackend(b backend.Backend, opts AppOpts, capability style.Capability) (runtimePresenter, error) {
 	if sink, ok := b.(backend.CellFrameSink); ok {
 		return newCellFramePresenter(sink), nil
 	}
 
 	if t, ok := b.(backend.ANSITransport); ok {
-		p := newANSIPresenter(t, mode, clearOnExit)
+		p := newANSIPresenter(t, opts.TerminalMode, opts.ClearOnExit)
+		p.altScreen = opts.AltScreen && opts.TerminalMode != backend.ModeCBreak
 		p.flusher.SetCapability(capability)
 
 		return p, nil

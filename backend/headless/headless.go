@@ -29,6 +29,7 @@ var (
 	_ backend.ANSITransport       = (*Backend)(nil)
 	_ backend.CapabilityReporter  = (*Backend)(nil)
 	_ backend.InputFeatureEnabler = (*Backend)(nil)
+	_ backend.Releaser            = (*Backend)(nil)
 )
 
 // New creates a headless backend with the given initial terminal size.
@@ -180,4 +181,9 @@ func (b *Backend) Features() backend.InputFeatures {
 	defer b.mu.Unlock()
 
 	return b.features
+}
+
+// Release calls fn. There is no terminal to hand over.
+func (b *Backend) Release(fn func() error) error {
+	return fn()
 }

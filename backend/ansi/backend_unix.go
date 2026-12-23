@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sync"
 	"sync/atomic"
 
@@ -21,6 +22,8 @@ import (
 // errKeyEventsAfterShutdown is an internal diagnostic recorded when key event
 // emission is attempted after the backend has begun shutting down.
 var errKeyEventsAfterShutdown = errors.New("ansi: key event emitted after shutdown")
+
+var _ backend.Releaser = (*Backend)(nil)
 
 // ErrInputNotTerminal is returned when the input file descriptor is not a terminal.
 var ErrInputNotTerminal = errors.New("input fd is not a terminal")
@@ -85,6 +88,12 @@ type Backend struct {
 	readDone     chan struct{}
 	shutdownCh   chan struct{}
 	shutdownOnce sync.Once
+
+	// readMu is held by the read loop while it reads and decodes input, and by
+	// Release while another program owns the terminal, so the loop can't take
+	// that program's input. released drops SIGINT key events meanwhile.
+	readMu   sync.Mutex
+	released atomic.Bool
 
 	// Terminal size, protected by sizeMu
 	sizeMu sync.RWMutex
@@ -422,6 +431,78 @@ func (b *Backend) Suspend() error {
 	return nil
 }
 
+// terminalResets undoes modes a program run by Release may have left on:
+// mouse reporting, bracketed paste, modifyOtherKeys, application cursor keys
+// and keypad, insert mode, origin mode, the scroll region and SGR. The app
+// turns its own input features on again afterwards.
+const terminalResets = "\x1b[?1006l\x1b[?1002l\x1b[?1003l\x1b[?1000l\x1b[?2004l\x1b[>4;0m" +
+	"\x1b[?1l\x1b>\x1b[4l\x1b[?6l\x1b[r\x1b[0m"
+
+// Release restores the terminal to its state before Enable, calls fn, and then
+// puts the terminal back in raw or cbreak mode. The read loop doesn't read
+// while fn runs, and input left unread when fn returns is dropped, so a program
+// fn runs gets all of the terminal's input. SIGINT and SIGQUIT are caught while
+// fn runs: the terminal sends them to the whole foreground process group, and
+// they're meant for that program. The cached size is read again afterwards. It
+// returns fn's error joined with any error restoring the terminal.
+func (b *Backend) Release(fn func() error) error {
+	fd := int(b.r.Fd())
+
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+
+	b.released.Store(true)
+	defer b.released.Store(false)
+
+	if err := b.w.Flush(); err != nil {
+		return fmt.Errorf("flush before release: %w", err)
+	}
+
+	if err := restore(fd, b.origTermios); err != nil {
+		return fmt.Errorf("restore termios for release: %w", err)
+	}
+
+	fnErr := runCatchingInterrupts(fn)
+
+	var errs []error
+	if err := b.reenterRawMode(fd); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := flushInput(fd); err != nil {
+		errs = append(errs, fmt.Errorf("flush input after release: %w", err))
+	}
+
+	b.decoder.Reset()
+
+	if _, err := b.w.WriteString(terminalResets); err != nil {
+		errs = append(errs, err)
+	} else if err := b.w.Flush(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if size, err := getTerminalSize(int(b.out.Fd())); err != nil {
+		errs = append(errs, fmt.Errorf("getTerminalSize after release: %w", err))
+	} else {
+		b.sizeMu.Lock()
+		b.size = size
+		b.sizeMu.Unlock()
+	}
+
+	return errors.Join(append([]error{fnErr}, errs...)...)
+}
+
+// runCatchingInterrupts calls fn with SIGINT and SIGQUIT caught and dropped,
+// so they don't end this process. They're caught rather than ignored: a child
+// started by fn inherits ignored signals, but not caught ones.
+func runCatchingInterrupts(fn func() error) error {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, unix.SIGINT, unix.SIGQUIT)
+	defer signal.Stop(sigs)
+
+	return fn()
+}
+
 // reenterRawMode re-applies the configured terminal mode after a resume. The
 // original termios (captured at Enable) is preserved; the state returned by
 // enableRaw/enableCBreak here is the cooked state and is discarded.
@@ -473,7 +554,9 @@ func (b *Backend) readEvents() {
 		// Resolve incomplete decoder state at EOF.
 		var evs []event.Event
 
+		b.readMu.Lock()
 		evs = b.decoder.Finalize(evs)
+		b.readMu.Unlock()
 
 		alive := b.emitEvents(evs)
 		if !alive {
@@ -571,6 +654,10 @@ func (b *Backend) readEvents() {
 				for {
 					select {
 					case <-sigintCh:
+						if b.released.Load() {
+							continue
+						}
+
 						if !b.sendEvent(event.KeyEvent{Key: event.KeyCtrlC}) {
 							return
 						}
@@ -590,7 +677,11 @@ func (b *Backend) readEvents() {
 			continue
 		}
 
-		// Drain all available input
+		// Drain all available input. Release holds readMu while another
+		// program owns the terminal; the events are sent after unlocking, so a
+		// full event channel can't block Release.
+		b.readMu.Lock()
+
 		var evs []event.Event
 
 		eof := false
@@ -628,6 +719,8 @@ func (b *Backend) readEvents() {
 		if !inputReadable(fd) {
 			evs = b.decoder.FlushPending(evs)
 		}
+
+		b.readMu.Unlock()
 
 		// Emit decoded events BEFORE returning on EOF or shutdown
 		b.emitEvents(evs)

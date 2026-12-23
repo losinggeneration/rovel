@@ -315,6 +315,12 @@ type AppOpts struct {
 	// content. Only meaningful in cbreak (inline) mode.
 	ClearOnExit bool
 
+	// AltScreen draws in the alternate screen of the terminal, and leaves it in
+	// RestoreScreen, so the shell's screen comes back on exit and during
+	// Suspend and Release. Raw full-screen mode only; ignored in cbreak mode
+	// and by backends that aren't terminals.
+	AltScreen bool
+
 	// ResolveAction is an optional closure that maps a key event + focused view
 	// to a semantic action. Used by the keybinding system (ui package) to inject
 	// action resolution without creating an import cycle.

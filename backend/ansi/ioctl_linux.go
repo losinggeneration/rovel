@@ -9,3 +9,8 @@ const (
 	ioctlReadTermios  = unix.TCGETS
 	ioctlWriteTermios = unix.TCSETS
 )
+
+// flushInput drops input the terminal has received but nobody has read yet.
+func flushInput(fd int) error {
+	return unix.IoctlSetInt(fd, unix.TCFLSH, unix.TCIFLUSH)
+}

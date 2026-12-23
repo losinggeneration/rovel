@@ -289,7 +289,7 @@ func (a *App) Enable() error {
 	a.resizeBuffers(a.size.W, a.size.H)
 
 	// Choose the presenter for the concrete backend.
-	presenter, err := presenterForBackend(a.opts.Backend, a.opts.TerminalMode, a.opts.ClearOnExit, a.capability)
+	presenter, err := presenterForBackend(a.opts.Backend, a.opts, a.capability)
 	if err != nil {
 		return unwind(err)
 	}
@@ -461,6 +461,13 @@ func (a *App) suspend() error {
 		return ErrSuspendUnsupported
 	}
 
+	return a.handOff(a.host.Suspend)
+}
+
+// handOff tears down the screen, calls hostStep with the terminal cooked, and
+// then takes the terminal again and repaints. hostStep is the backend's
+// suspend or release.
+func (a *App) handOff(hostStep func() error) error {
 	if a.opts.OnSuspend != nil {
 		if err := a.opts.OnSuspend(); err != nil {
 			return fmt.Errorf("before suspend: %w", err)
@@ -477,9 +484,9 @@ func (a *App) suspend() error {
 		return err
 	}
 
-	// Restore cooked termios, stop the process, and on resume re-enter raw
-	// mode and refresh the cached terminal size. Blocks while stopped.
-	if err := a.host.Suspend(); err != nil {
+	// Restore cooked termios, stop the process or run another program, then
+	// re-enter raw mode and refresh the cached terminal size.
+	if err := hostStep(); err != nil {
 		return err
 	}
 	if err := a.host.SetInputFeatures(a.inputFeatures); err != nil {
@@ -531,6 +538,39 @@ func (a *App) suspend() error {
 // Returns ErrSuspendUnsupported if the backend does not support suspension.
 func (a *App) Suspend() error {
 	return a.suspend()
+}
+
+// Release gives the terminal back as it was before Run, calls fn, and takes
+// the terminal again after fn returns: raw mode, input features, a new size and
+// a full repaint. It's for running another program in the terminal, such as a
+// shell or a compiler that asks questions. OnSuspend and OnResume run around it.
+//
+// fn runs on the app loop, which is blocked until it returns. Events that
+// arrive meanwhile are discarded. It must be called from the app loop, like
+// Suspend. fn's error is returned wrapped, after the repaint. It returns
+// ErrSuspendUnsupported where the backend can't do this, such as SDL or on
+// systems other than Unix.
+func (a *App) Release(fn func() error) error {
+	if a.host == nil || !a.host.Releasable() {
+		return ErrSuspendUnsupported
+	}
+
+	var fnErr error
+	err := a.handOff(func() error {
+		return a.host.Release(func() error {
+			fnErr = fn()
+
+			return nil
+		})
+	})
+	if err != nil {
+		return err
+	}
+	if fnErr != nil {
+		return fmt.Errorf("release: %w", fnErr)
+	}
+
+	return nil
 }
 
 // Invalidate marks a rect as needing repaint.
@@ -1567,6 +1607,9 @@ func (a *App) buildCtx() *Ctx {
 
 	if a.host != nil && a.host.Suspendable() {
 		ctx.Suspend = func() error { return a.Suspend() }
+	}
+	if a.host != nil && a.host.Releasable() {
+		ctx.Release = func(fn func() error) error { return a.Release(fn) }
 	}
 
 	writeClipboard := a.opts.ClipboardWrite

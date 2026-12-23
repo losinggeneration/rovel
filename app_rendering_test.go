@@ -347,7 +347,7 @@ func TestANSIPresenterResolvesDrawnColorsToCapability(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := &fakeANSIBackend{}
-			p, err := presenterForBackend(b, backend.ModeRaw, false, tt.cap)
+			p, err := presenterForBackend(b, AppOpts{}, tt.cap)
 			if err != nil {
 				t.Fatal(err)
 			}

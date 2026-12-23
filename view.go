@@ -71,6 +71,10 @@ type Ctx struct {
 	// key event rather than a signal.
 	Suspend func() error
 
+	// Release hands the terminal to another program for the duration of fn
+	// (see App.Release). Nil if the backend can't do this.
+	Release func(fn func() error) error
+
 	// Mod holds the modifier keys active for the current key event.
 	Mod ModMask
 

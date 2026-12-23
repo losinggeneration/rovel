@@ -83,6 +83,17 @@ type SignalController interface {
 	Suspend() error
 }
 
+// Releaser is implemented by backends that can hand the terminal to another
+// program while the process keeps running.
+type Releaser interface {
+	// Release restores the terminal to its state before Enable, calls fn, and
+	// takes the terminal again when fn returns: raw or cbreak mode and a fresh
+	// cached size. The backend doesn't read input while fn runs. It returns
+	// fn's error, joined with any error restoring the terminal. The app loop
+	// tears down and re-inits the screen around it.
+	Release(fn func() error) error
+}
+
 // InputCapabilities describes what input features the backend supports.
 type InputCapabilities struct {
 	Mouse          bool
