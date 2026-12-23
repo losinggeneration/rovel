@@ -218,3 +218,19 @@ func TestTextInputSetTextDropsSelection(t *testing.T) {
 		t.Fatalf("Delete at end changed text to %q", input.Text())
 	}
 }
+
+func TestTextInputPasteReplacesSelection(t *testing.T) {
+	input := NewTextInput()
+	input.Layout(rovel.Rect{W: 40, H: 1})
+	ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+	input.SetText(ctx, "one two three")
+	input.anchor, input.cursor = 4, 7 // "two"
+
+	input.Handle(event.PasteEvent{Text: "2"}, ctx)
+	if input.Text() != "one 2 three" {
+		t.Fatalf("text=%q", input.Text())
+	}
+	if input.cursor != 5 || input.hasSelection() {
+		t.Fatalf("cursor=%d anchor=%d, want cursor after paste and no selection", input.cursor, input.anchor)
+	}
+}

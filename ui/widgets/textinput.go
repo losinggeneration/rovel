@@ -379,10 +379,12 @@ func (t *TextInput) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 		return true
 	}
 
+	t.deleteSelection()
 	t.cursor = text.ClampCluster(t.text, t.cursor)
 	t.text = t.text[:t.cursor] + insert + t.text[t.cursor:]
 	t.cursor += len(insert)
 	t.cursor = text.CeilCluster(t.text, t.cursor)
+	t.anchor = -1
 	t.updateScroll()
 	ctx.Invalidate(t.rect)
 
