@@ -195,3 +195,26 @@ func TestSetChildrenPreservesInputState(t *testing.T) {
 		}
 	}
 }
+
+func TestTextInputSetTextDropsSelection(t *testing.T) {
+	input := NewTextInput()
+	input.Layout(rovel.Rect{W: 40, H: 1})
+	ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}, Mod: rovel.ModShift}
+	input.SetText(ctx, "a long text with a selection")
+	input.HandleAction(ui.ActionHome, ctx)
+	input.HandleAction(ui.ActionMoveRight, ctx)
+	input.HandleAction(ui.ActionMoveRight, ctx)
+	if !input.hasSelection() {
+		t.Fatal("setup: no selection")
+	}
+
+	input.SetText(ctx, "ab")
+	if input.hasSelection() {
+		t.Fatalf("selection kept after SetText: anchor=%d cursor=%d", input.anchor, input.cursor)
+	}
+	ctx.Mod = 0
+	input.HandleAction(ui.ActionDeleteForward, ctx)
+	if input.Text() != "ab" {
+		t.Fatalf("Delete at end changed text to %q", input.Text())
+	}
+}

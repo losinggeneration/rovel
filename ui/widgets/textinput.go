@@ -55,12 +55,13 @@ func NewTextInputOpts(opts TextInputOpts) *TextInput {
 	}
 }
 
-// SetText preserves graphemes, removes terminal controls, and moves the cursor
-// to the end. Editing and deletion operate on extended grapheme boundaries.
+// SetText preserves graphemes, removes terminal controls, moves the cursor to
+// the end and drops the selection. Editing and deletion operate on extended
+// grapheme boundaries.
 func (t *TextInput) SetText(ctx *rovel.Ctx, s string) {
 	t.text = sanitizeSingleLine(s)
 	t.cursor = len(t.text)
-	t.cursor = text.ClampCluster(t.text, t.cursor)
+	t.anchor = -1
 	t.updateScroll()
 
 	if ctx != nil {
