@@ -841,6 +841,7 @@ var decscusrPattern = regexp.MustCompile(`\x1b\[\d q`)
 // app that keeps the terminal's own shape.
 func TestPresentCursorShape(t *testing.T) {
 	t.Setenv("XTERM_VERSION", "")
+	t.Setenv("ROVEL_CURSOR_SHAPE", "1")
 	at := geom.Point{X: 1, Y: 1}
 	tests := []struct {
 		name    string
@@ -902,6 +903,7 @@ func TestPresentCursorShape(t *testing.T) {
 
 func TestResetCursorShape(t *testing.T) {
 	t.Setenv("XTERM_VERSION", "")
+	t.Setenv("ROVEL_CURSOR_SHAPE", "1")
 	var buf bytes.Buffer
 	f := NewANSIFlusher(&buf)
 	if err := f.ResetCursorShape(); err != nil {
@@ -1134,5 +1136,46 @@ func TestANSIFlusher_ResolvesColorsToCapability(t *testing.T) {
 	}
 	if got := sgr(false, style.Capability{}, in); !strings.Contains(got, "38;2;200;30;40") {
 		t.Fatalf("flusher without a capability changed colors: %q", got)
+	}
+}
+
+func TestCursorShapesFromEnv(t *testing.T) {
+	tests := []struct {
+		name, term, override string
+		want                 bool
+	}{
+		{name: "no TERM", term: ""},
+		{name: "dumb", term: "dumb"},
+		{name: "Linux console", term: "linux"},
+		{name: "Linux console with 16 colors", term: "linux-16color"},
+		{name: "xterm", term: "xterm-256color", want: true},
+		{name: "tmux", term: "tmux-256color", want: true},
+		{name: "forced on", term: "linux", override: "1", want: true},
+		{name: "forced off", term: "xterm-256color", override: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TERM", tt.term)
+			t.Setenv("XTERM_VERSION", "")
+			if tt.override != "" {
+				t.Setenv("ROVEL_CURSOR_SHAPE", tt.override)
+			} else {
+				t.Setenv("ROVEL_CURSOR_SHAPE", "")
+				os.Unsetenv("ROVEL_CURSOR_SHAPE")
+			}
+
+			var buf bytes.Buffer
+			f := NewANSIFlusher(&buf)
+			err := f.PresentCursor(backend.Cursor{Visible: true, Shape: backend.CursorBar})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := decscusrPattern.MatchString(buf.String()); got != tt.want {
+				t.Fatalf("DECSCUSR written=%t, want %t: %q", got, tt.want, buf.String())
+			}
+			if !strings.Contains(buf.String(), "\x1b[?25h") {
+				t.Fatalf("cursor not shown: %q", buf.String())
+			}
+		})
 	}
 }

@@ -289,6 +289,8 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 	}
 
 	base := style.Style{}
+	// A block cursor is the cursor cell in reverse video.
+	frame = cellsurface.BlockCursor(frame)
 	for y := range frame.H {
 		runs := cellsurface.ResolveGlyphRuns(frame, y, base, opts.DefaultFG, opts.DefaultBG)
 		for _, run := range runs {
@@ -322,6 +324,12 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 					}
 				}
 			}
+		}
+	}
+
+	if r, c, ok := metrics.CursorRect(frame, opts.DefaultFG, opts.DefaultBG); ok {
+		if err := b.fillRect(r, c); err != nil {
+			return err
 		}
 	}
 

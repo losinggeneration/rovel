@@ -31,7 +31,8 @@ type ANSIFlusher struct {
 
 	shapeParam   int // last queued DECSCUSR style; -1 if a flush lost it
 	shapePending bool
-	shapeReset   int // terminal-specific DECSCUSR reset parameter
+	shapeReset   int  // terminal-specific DECSCUSR reset parameter
+	cursorShapes bool // the terminal takes DECSCUSR; see cursorShapesFromEnv
 
 	// styledUnderline gates SGR 4:x and underlineColor gates SGR 58. A
 	// terminal that doesn't parse colon subparameters may read 4:3 as
@@ -49,13 +50,30 @@ type ANSIFlusher struct {
 // NewANSIFlusher buffers ANSI output to w. If w has a Flush method, Flush
 // and PresentCursor also drain that buffer.
 func NewANSIFlusher(w io.Writer) *ANSIFlusher {
-	f := &ANSIFlusher{w: bufio.NewWriterSize(w, 64*1024), shapeReset: cursorShapeReset()}
+	f := &ANSIFlusher{
+		w:            bufio.NewWriterSize(w, 64*1024),
+		shapeReset:   cursorShapeReset(),
+		cursorShapes: cursorShapesFromEnv(),
+	}
 	f.styledUnderline, f.queryUnderline = styledUnderlineFromEnv()
 	f.underlineColor = f.styledUnderline
 	if output, ok := w.(interface{ Flush() error }); ok {
 		f.flushOutput = output.Flush
 	}
 	return f
+}
+
+// cursorShapesFromEnv reports whether to send DECSCUSR. The Linux console
+// doesn't know it, and a terminal without TERM or with dumb may print it.
+// ROVEL_CURSOR_SHAPE=0|1 overrides the guess.
+func cursorShapesFromEnv() bool {
+	if v, ok := os.LookupEnv("ROVEL_CURSOR_SHAPE"); ok {
+		return v == "1"
+	}
+
+	term := os.Getenv("TERM")
+
+	return term != "" && term != "dumb" && !strings.HasPrefix(term, "linux")
 }
 
 func cursorShapeReset() int {
@@ -683,8 +701,13 @@ func decscusr(shape backend.CursorShape, blink bool) int {
 }
 
 // SetCursorShape queues DECSCUSR when the shape changes. An app that never
-// asks for a shape sends nothing.
+// asks for a shape sends nothing, and neither does a terminal without
+// DECSCUSR, which keeps its own cursor.
 func (f *ANSIFlusher) SetCursorShape(shape backend.CursorShape, blink bool) error {
+	if !f.cursorShapes {
+		return nil
+	}
+
 	param := decscusr(shape, blink)
 	if param == f.shapeParam {
 		return nil

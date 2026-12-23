@@ -293,6 +293,7 @@ func TestRestoreScreenResetsCursorShape(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("TERM", tt.term)
 			t.Setenv("XTERM_VERSION", tt.xtermVersion)
+			t.Setenv("ROVEL_CURSOR_SHAPE", "1")
 			ft := &fakeANSITransport{}
 			p := newANSIPresenter(ft, backend.ModeRaw, false)
 			if err := p.InitScreen(geom.Size{W: 4, H: 2}); err != nil {
