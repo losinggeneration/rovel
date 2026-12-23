@@ -1083,10 +1083,11 @@ func (d *InputDecoder) pushOSCEsc(dst []event.Event, b byte) []event.Event {
 }
 
 // pushStringIntro handles the byte after ESC P or ESC _. Only the reply
-// prefixes rovel asks for (DCS >| XTVERSION, APC G kitty graphics) start a
-// string; anything else was an Alt key, and b is replayed as ordinary input.
+// prefixes rovel asks for (DCS >| XTVERSION, DCS 0+r and 1+r XTGETTCAP, APC G
+// kitty graphics) start a string; anything else was an Alt key, and b is
+// replayed as ordinary input.
 func (d *InputDecoder) pushStringIntro(dst []event.Event, b byte) []event.Event {
-	if (d.controlPrefix == 'P' && b == '>') || (d.controlPrefix == '_' && b == 'G') {
+	if (d.controlPrefix == 'P' && (b == '>' || b == '0' || b == '1')) || (d.controlPrefix == '_' && b == 'G') {
 		d.state = stateOSC
 		d.oscBuf = append(d.oscBuf[:0], b)
 		d.controlOverflow = false
@@ -1116,7 +1117,7 @@ func (d *InputDecoder) finishOSC(dst []event.Event) []event.Event {
 	}
 	if d.controlPrefix != ']' {
 		if (d.controlPrefix == '_' && strings.HasPrefix(payload, "G")) ||
-			(d.controlPrefix == 'P' && strings.HasPrefix(payload, ">|")) {
+			(d.controlPrefix == 'P' && (strings.HasPrefix(payload, ">|") || strings.HasPrefix(payload, "0+r") || strings.HasPrefix(payload, "1+r"))) {
 			return append(dst, event.TerminalReplyEvent{Sequence: "\x1b" + string(d.controlPrefix) + payload + "\x1b\\"})
 		}
 		return dst

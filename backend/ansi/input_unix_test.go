@@ -1970,6 +1970,8 @@ func TestTerminalRepliesStayWholeAcrossInputBoundaries(t *testing.T) {
 		"\x1b[?1;2c",
 		"\x1b_Gi=1;OK\x1b\\",
 		"\x1bP>|Herdr(1.0)\x1b\\",
+		"\x1bP1+r536d756c78=1b5b343a25703125646d\x1b\\",
+		"\x1bP0+r536574756c63\x1b\\",
 	} {
 		for split := range len(sequence) + 1 {
 			d := &InputDecoder{}

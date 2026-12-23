@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -654,9 +655,10 @@ func TestGraphemeDiffAndANSIOutput(t *testing.T) {
 	}
 }
 
-// TestANSIFlusher_ShiftedGraphemesTerminal exercises terminal state across
-// frames; checking emitted bytes alone cannot catch wide-cell overlap erasure.
-func TestANSIFlusher_ShiftedGraphemesTerminal(t *testing.T) {
+// tmuxPane starts a private tmux server and returns a writer for its pane's
+// tty and a function that runs tmux commands against it.
+func tmuxPane(t *testing.T) (*os.File, func(args ...string) []byte) {
+	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
 	}
@@ -680,7 +682,69 @@ func TestANSIFlusher_ShiftedGraphemesTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = terminal.Close() }()
+	t.Cleanup(func() { _ = terminal.Close() })
+	return terminal, tmux
+}
+
+// TestANSIFlusher_UnderlineTerminal checks that a terminal parses the styles
+// as sent. capture-pane -e writes back the SGR state tmux holds per cell.
+func TestANSIFlusher_UnderlineTerminal(t *testing.T) {
+	terminal, tmux := tmuxPane(t)
+	green := style.Style{FG: style.ColorGreen}
+	red := style.ColorRGB(255, 0, 0)
+
+	tests := []struct {
+		name   string
+		styled bool
+		s      style.Style
+		want   string // tmux's SGR for the cell, after the reset
+	}{
+		{"strikethrough", false, green.WithAttr(style.AttrStrikethrough), "\x1b[9m\x1b[32m"},
+		{"curly red", true, green.WithUnderline(style.UnderlineCurly).WithUnderlineColor(red), "\x1b[4:3m\x1b[32m\x1b[58;2;255;0;0m"},
+		{"double", true, green.WithUnderline(style.UnderlineDouble), "\x1b[4:2m\x1b[32m"},
+		{"dotted", true, green.WithUnderline(style.UnderlineDotted), "\x1b[4:4m\x1b[32m"},
+		{"dashed 256", true, green.WithUnderline(style.UnderlineDashed).WithUnderlineColor(style.ColorIndex(196)), "\x1b[4:5m\x1b[32m\x1b[58;5;196m"},
+		{"fallback", false, green.WithUnderline(style.UnderlineCurly).WithUnderlineColor(red), "\x1b[4m\x1b[32m"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			flusher := NewANSIFlusher(&output)
+			flusher.SetStyledUnderline(tt.styled, tt.styled)
+			back, front := NewBuffer(1, 1), NewBuffer(1, 1)
+			*back.At(0, 0) = Cell{R: 'x', Style: tt.s}
+			damage := NewDamage(1, 1)
+			damage.AddRect(geom.Rect{W: 1, H: 1})
+			if err := flusher.FlushRuns(back, front, DiffRuns(back, front, damage)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := terminal.Write(append([]byte("\x1b[H\x1b[2J"), append(output.Bytes(), "\x1b[0m"+tt.name...)...)); err != nil {
+				t.Fatal(err)
+			}
+
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				row := strings.Split(string(tmux("capture-pane", "-p", "-e", "-t", "render")), "\n")[0]
+				if strings.HasSuffix(row, tt.name) {
+					if want := tt.want + "x\x1b[0m" + tt.name; row != want {
+						t.Fatalf("terminal row = %q, want %q; ANSI=%q", row, want, output.String())
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("terminal did not show %q", tt.name)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+}
+
+// TestANSIFlusher_ShiftedGraphemesTerminal exercises terminal state across
+// frames; checking emitted bytes alone cannot catch wide-cell overlap erasure.
+func TestANSIFlusher_ShiftedGraphemesTerminal(t *testing.T) {
+	terminal, tmux := tmuxPane(t)
 	back, front := NewBuffer(40, 1), NewBuffer(40, 1)
 	front.Clear(Cell{R: ' '})
 	painter := NewPainter(back, geom.Rect{W: 40, H: 1}, style.Style{})
@@ -871,5 +935,151 @@ func TestResetCursorShape(t *testing.T) {
 	}
 	if got := buf.String(); got != "\x1b[6 q" {
 		t.Fatalf("after the reset sent %q", got)
+	}
+}
+
+func TestANSIFlusher_emitSGR_Underline(t *testing.T) {
+	green := style.Style{FG: style.ColorGreen}
+	red := style.ColorRGB(255, 0, 0)
+
+	tests := []struct {
+		name   string
+		styled bool
+		s      style.Style
+		want   string
+	}{
+		{"strikethrough", false, style.Style{Attr: style.AttrStrikethrough}, "\x1b[0;39;49;9m"},
+		{"single styled", true, green.WithUnderline(style.UnderlineSingle), "\x1b[0;32;49;4m"},
+		{"double", true, green.WithUnderline(style.UnderlineDouble), "\x1b[0;32;49;4:2m"},
+		{"curly", true, green.WithUnderline(style.UnderlineCurly), "\x1b[0;32;49;4:3m"},
+		{"dotted", true, green.WithUnderline(style.UnderlineDotted), "\x1b[0;32;49;4:4m"},
+		{"dashed", true, green.WithUnderline(style.UnderlineDashed), "\x1b[0;32;49;4:5m"},
+		{"unknown shape is single", true, green.WithUnderline(style.UnderlineDashed + 1), "\x1b[0;32;49;4m"},
+		{"curly red rgb", true, green.WithUnderline(style.UnderlineCurly).WithUnderlineColor(red), "\x1b[0;32;49;4:3;58:2::255:0:0m"},
+		{"color 256", true, green.WithUnderline(style.UnderlineSingle).WithUnderlineColor(style.ColorIndex(196)), "\x1b[0;32;49;4;58:5:196m"},
+		{"color 16", true, green.WithUnderline(style.UnderlineSingle).WithUnderlineColor(style.ColorBrightRed), "\x1b[0;32;49;4;58:5:9m"},
+		{"color without underline", true, green.WithUnderlineColor(red), "\x1b[0;32;49m"},
+		{"curly falls back to single", false, green.WithUnderline(style.UnderlineCurly).WithUnderlineColor(red), "\x1b[0;32;49;4m"},
+		{"double falls back to single", false, green.WithUnderline(style.UnderlineDouble), "\x1b[0;32;49;4m"},
+		{"strikethrough with curly", true, green.WithUnderline(style.UnderlineCurly).WithAttr(style.AttrStrikethrough), "\x1b[0;32;49;9;4:3m"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+
+			f := NewANSIFlusher(&buf)
+			f.SetStyledUnderline(tt.styled, tt.styled)
+
+			if err := f.emitSGR(tt.s); err != nil {
+				t.Fatalf("emitSGR() unexpected error: %v", err)
+			}
+
+			if err := f.w.Flush(); err != nil {
+				t.Fatalf("Flush() unexpected error: %v", err)
+			}
+
+			if got := buf.String(); got != tt.want {
+				t.Errorf("emitSGR() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStyledUnderlineFromEnv(t *testing.T) {
+	tests := []struct {
+		name      string
+		env       map[string]string
+		wantOn    bool
+		wantQuery bool
+	}{
+		{"override on", map[string]string{"ROVEL_STYLED_UNDERLINE": "1", "TERM": "linux"}, true, false},
+		{"override off", map[string]string{"ROVEL_STYLED_UNDERLINE": "0", "TERM": "xterm-kitty"}, false, false},
+		{"kitty", map[string]string{"TERM": "xterm-kitty"}, true, true},
+		{"foot", map[string]string{"TERM": "foot-extra"}, true, true},
+		{"wezterm program", map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "WezTerm"}, true, true},
+		{"vte new", map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "7600"}, true, true},
+		{"vte old", map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "5000"}, false, true},
+		{"xterm", map[string]string{"TERM": "xterm-256color"}, false, true},
+		{"tmux hides outer vte", map[string]string{"TERM": "tmux-256color", "TMUX": "/tmp/x,1,0", "VTE_VERSION": "7600"}, false, true},
+		{"screen", map[string]string{"TERM": "screen-256color", "VTE_VERSION": "7600"}, false, true},
+		{"linux console", map[string]string{"TERM": "linux"}, false, false},
+		{"dumb", map[string]string{"TERM": "dumb"}, false, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, name := range []string{"ROVEL_STYLED_UNDERLINE", "TERM", "TERM_PROGRAM", "TMUX", "VTE_VERSION", "KONSOLE_VERSION"} {
+				t.Setenv(name, tt.env[name])
+				if _, ok := tt.env[name]; !ok {
+					os.Unsetenv(name)
+				}
+			}
+
+			on, query := styledUnderlineFromEnv()
+			if on != tt.wantOn || query != tt.wantQuery {
+				t.Errorf("styledUnderlineFromEnv() = %v, %v, want %v, %v", on, query, tt.wantOn, tt.wantQuery)
+			}
+		})
+	}
+}
+
+func TestANSIFlusher_QueryUnderline(t *testing.T) {
+	var buf bytes.Buffer
+
+	f := NewANSIFlusher(&buf)
+	f.queryUnderline = true
+
+	if err := f.QueryUnderline(); err != nil {
+		t.Fatalf("QueryUnderline() unexpected error: %v", err)
+	}
+
+	if err := f.Flush(); err != nil {
+		t.Fatalf("Flush() unexpected error: %v", err)
+	}
+
+	if got, want := buf.String(), "\x1bP+q536d756c78\x1b\\\x1bP+q536574756c63\x1b\\"; got != want {
+		t.Errorf("QueryUnderline() wrote %q, want %q", got, want)
+	}
+}
+
+func TestANSIFlusher_TerminalReply(t *testing.T) {
+	tests := []struct {
+		name        string
+		shapes      bool
+		reply       string
+		wantChanged bool
+		wantShapes  bool
+		wantColor   bool
+	}{
+		{"smulx found", false, "\x1bP1+r536d756c78=1b5b343a25703125646d\x1b\\", true, true, false},
+		{"setulc found", false, "\x1bP1+r536574756C63=1b5b35383a323a3a\x1b\\", true, false, true},
+		{"smulx missing", true, "\x1bP0+r536d756c78\x1b\\", true, false, true},
+		{"both in one reply", false, "\x1bP1+r536d756c78=31;536574756c63=32\x1b\\", true, true, true},
+		{"already known", true, "\x1bP1+r536d756c78=31\x1b\\", false, true, true},
+		{"negative without a name", true, "\x1bP0+r\x1b\\", false, true, true},
+		{"other capability", false, "\x1bP1+r524742=383a383a38\x1b\\", false, false, false},
+		{"xtversion", false, "\x1bP>|kitty(0.40)\x1b\\", false, false, false},
+		{"not dcs", false, "\x1b[?62;22c", false, false, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := NewANSIFlusher(io.Discard)
+			f.SetStyledUnderline(tt.shapes, tt.shapes)
+			f.hasStyle = true
+
+			if got := f.TerminalReply(tt.reply); got != tt.wantChanged {
+				t.Errorf("TerminalReply() = %v, want %v", got, tt.wantChanged)
+			}
+
+			if f.styledUnderline != tt.wantShapes || f.underlineColor != tt.wantColor {
+				t.Errorf("shapes, color = %v, %v, want %v, %v", f.styledUnderline, f.underlineColor, tt.wantShapes, tt.wantColor)
+			}
+
+			if tt.wantChanged && f.hasStyle {
+				t.Error("TerminalReply() changed the output but kept the tracked style")
+			}
+		})
 	}
 }

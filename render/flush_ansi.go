@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,12 +32,21 @@ type ANSIFlusher struct {
 	shapeParam   int // last queued DECSCUSR style; -1 if a flush lost it
 	shapePending bool
 	shapeReset   int // terminal-specific DECSCUSR reset parameter
+
+	// styledUnderline gates SGR 4:x and underlineColor gates SGR 58. A
+	// terminal that doesn't parse colon subparameters may read 4:3 as
+	// underline and italic.
+	styledUnderline bool
+	underlineColor  bool
+	queryUnderline  bool // ask the terminal with XTGETTCAP in QueryUnderline
 }
 
 // NewANSIFlusher buffers ANSI output to w. If w has a Flush method, Flush
 // and PresentCursor also drain that buffer.
 func NewANSIFlusher(w io.Writer) *ANSIFlusher {
 	f := &ANSIFlusher{w: bufio.NewWriterSize(w, 64*1024), shapeReset: cursorShapeReset()}
+	f.styledUnderline, f.queryUnderline = styledUnderlineFromEnv()
+	f.underlineColor = f.styledUnderline
 	if output, ok := w.(interface{ Flush() error }); ok {
 		f.flushOutput = output.Flush
 	}
@@ -57,6 +67,105 @@ func cursorShapeReset() int {
 		}
 	}
 	return 0 // Best effort: other terminals may treat 0 as blinking block too.
+}
+
+// styledUnderlineFromEnv guesses whether the terminal takes SGR 4:x and 58,
+// and whether to ask it with XTGETTCAP. ROVEL_STYLED_UNDERLINE=0|1 overrides
+// both.
+func styledUnderlineFromEnv() (on, query bool) {
+	if v, ok := os.LookupEnv("ROVEL_STYLED_UNDERLINE"); ok {
+		return v == "1", false
+	}
+
+	term := os.Getenv("TERM")
+	switch {
+	case term == "" || term == "dumb" || term == "linux":
+		// The Linux console prints a DCS query as text.
+		return false, false
+	case os.Getenv("TMUX") != "" || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen"):
+		// The outer terminal's variables leak in, but tmux only passes the
+		// sequences on when it's set up to. It answers XTGETTCAP itself.
+		return false, true
+	}
+
+	atLeast := func(name string, min int) bool {
+		n, err := strconv.Atoi(os.Getenv(name))
+		return err == nil && n >= min
+	}
+
+	switch {
+	case term == "xterm-kitty", strings.HasPrefix(term, "foot"), term == "wezterm",
+		term == "xterm-ghostty", term == "alacritty":
+		on = true
+	case slices.Contains([]string{"WezTerm", "iTerm.app", "ghostty", "mintty"}, os.Getenv("TERM_PROGRAM")):
+		on = true
+	case atLeast("VTE_VERSION", 5200), atLeast("KONSOLE_VERSION", 221200):
+		on = true
+	}
+
+	return on, true
+}
+
+// XTGETTCAP queries for Smulx (styled underlines) and Setulc (underline
+// color), with the names in hex.
+const (
+	capSmulx  = "536d756c78"
+	capSetulc = "536574756c63"
+)
+
+// QueryUnderline asks the terminal whether it supports styled and colored
+// underlines. The answers arrive as terminal replies for TerminalReply. Until
+// then, or if none comes, the guess from the environment stands.
+func (f *ANSIFlusher) QueryUnderline() error {
+	if !f.queryUnderline {
+		return nil
+	}
+
+	_, err := f.w.WriteString("\x1bP+q" + capSmulx + "\x1b\\\x1bP+q" + capSetulc + "\x1b\\")
+
+	return err
+}
+
+// SetStyledUnderline turns SGR 4:x and 58 on or off. Call ResetStyle and
+// repaint everything afterwards.
+func (f *ANSIFlusher) SetStyledUnderline(shapes, color bool) {
+	f.styledUnderline, f.underlineColor = shapes, color
+}
+
+// TerminalReply applies an XTGETTCAP answer for Smulx or Setulc. It reports
+// whether the output changed, in which case the screen needs a full repaint.
+func (f *ANSIFlusher) TerminalReply(seq string) bool {
+	payload, ok := strings.CutPrefix(seq, "\x1bP")
+	if !ok {
+		return false
+	}
+
+	payload, ok = strings.CutSuffix(payload, "\x1b\\")
+	if !ok || len(payload) < 3 || payload[1:3] != "+r" || (payload[0] != '0' && payload[0] != '1') {
+		return false
+	}
+
+	found := payload[0] == '1'
+	shapes, color := f.styledUnderline, f.underlineColor
+
+	for entry := range strings.SplitSeq(payload[3:], ";") {
+		name, _, _ := strings.Cut(entry, "=")
+		switch strings.ToLower(name) {
+		case capSmulx:
+			shapes = found
+		case capSetulc:
+			color = found
+		}
+	}
+
+	if shapes == f.styledUnderline && color == f.underlineColor {
+		return false
+	}
+
+	f.SetStyledUnderline(shapes, color)
+	f.ResetStyle()
+
+	return true
 }
 
 // ResetStyle resets the style tracking state.
@@ -293,8 +402,32 @@ func appendBGColor(params []int, c style.Color) []int {
 	return params
 }
 
-// emitSGRParams writes the SGR escape sequence with parameters.
-func emitSGRParams(w *bufio.Writer, params []int) error {
+// appendULColor appends the SGR 58 underline color as one colon-separated
+// parameter, so a terminal that doesn't know 58 skips all of it.
+func appendULColor(sub []string, c style.Color) []string {
+	switch c.Kind() {
+	case style.ColorKindBasic:
+		idx, _ := c.BasicIndex()
+
+		return append(sub, fmt.Sprintf("58:5:%d", idx))
+	case style.ColorKindIndexed:
+		idx, _ := c.Index()
+
+		return append(sub, fmt.Sprintf("58:5:%d", idx))
+	case style.ColorKindRGB:
+		r, g, b, _ := c.RGB()
+
+		return append(sub, fmt.Sprintf("58:2::%d:%d:%d", r, g, b))
+	case style.ColorKindDefault:
+		return sub
+	}
+
+	return sub
+}
+
+// emitSGRParams writes the SGR escape sequence with parameters, then the
+// parameters in sub, which have colon subparameters.
+func emitSGRParams(w *bufio.Writer, params []int, sub ...string) error {
 	if _, err := w.WriteString("\x1b["); err != nil {
 		return err
 	}
@@ -307,6 +440,12 @@ func emitSGRParams(w *bufio.Writer, params []int) error {
 		}
 
 		if _, err := fmt.Fprintf(w, "%d", p); err != nil {
+			return err
+		}
+	}
+
+	for _, p := range sub {
+		if _, err := w.WriteString(";" + p); err != nil {
 			return err
 		}
 	}
@@ -451,7 +590,8 @@ func (f *ANSIFlusher) emitSGR(s style.Style) error {
 		params = appendBGColor(params, s.BG)
 	}
 
-	// Attributes (1=bold, 2=dim, 3=italic, 4=underline, 5=blink, 7=reverse)
+	// Attributes (1=bold, 2=dim, 3=italic, 4=underline, 5=blink, 7=reverse,
+	// 9=strikethrough). Underline shapes are 4:2 to 4:5, in UnderlineStyle order.
 	if s.Attr&style.AttrBold != 0 {
 		params = append(params, 1)
 	}
@@ -464,8 +604,18 @@ func (f *ANSIFlusher) emitSGR(s style.Style) error {
 		params = append(params, 3)
 	}
 
+	var sub []string
+
 	if s.Attr&style.AttrUnderline != 0 {
-		params = append(params, 4)
+		if s.Underline != style.UnderlineSingle && s.Underline <= style.UnderlineDashed && f.styledUnderline {
+			sub = append(sub, "4:"+strconv.Itoa(int(s.Underline)+1))
+		} else {
+			params = append(params, 4)
+		}
+
+		if f.underlineColor {
+			sub = appendULColor(sub, s.UL)
+		}
 	}
 
 	if s.Attr&style.AttrBlink != 0 {
@@ -476,7 +626,11 @@ func (f *ANSIFlusher) emitSGR(s style.Style) error {
 		params = append(params, 7)
 	}
 
-	return emitSGRParams(f.w, params)
+	if s.Attr&style.AttrStrikethrough != 0 {
+		params = append(params, 9)
+	}
+
+	return emitSGRParams(f.w, params, sub...)
 }
 
 func (f *ANSIFlusher) Raw(y, x int, s string) error {

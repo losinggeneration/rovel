@@ -145,14 +145,20 @@ func applySGR(current, base style.Style, params string) style.Style {
 		switch {
 		case n == 0:
 			current = base
-		case n >= 1 && n <= 7:
-			attrs := map[int]style.AttrMask{1: style.AttrBold, 2: style.AttrDim, 3: style.AttrItalic, 4: style.AttrUnderline, 5: style.AttrBlink, 7: style.AttrReverse}
+		case n >= 1 && n <= 9:
+			attrs := map[int]style.AttrMask{1: style.AttrBold, 2: style.AttrDim, 3: style.AttrItalic, 4: style.AttrUnderline, 5: style.AttrBlink, 7: style.AttrReverse, 9: style.AttrStrikethrough}
+			if n == 4 {
+				current.Underline = style.UnderlineSingle
+			}
 			current.Attr |= attrs[n]
 		case n == 22:
 			current.Attr = (current.Attr &^ (style.AttrBold | style.AttrDim)) | (base.Attr & (style.AttrBold | style.AttrDim))
-		case n >= 23 && n <= 27:
-			attrs := map[int]style.AttrMask{23: style.AttrItalic, 24: style.AttrUnderline, 25: style.AttrBlink, 27: style.AttrReverse}
+		case n >= 23 && n <= 29:
+			attrs := map[int]style.AttrMask{23: style.AttrItalic, 24: style.AttrUnderline, 25: style.AttrBlink, 27: style.AttrReverse, 29: style.AttrStrikethrough}
 			attr := attrs[n]
+			if n == 24 {
+				current.Underline = base.Underline
+			}
 			current.Attr = (current.Attr &^ attr) | (base.Attr & attr)
 		case n == 39:
 			current.FG = base.FG

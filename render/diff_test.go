@@ -393,3 +393,31 @@ func TestDiffRunsShiftUnicodePrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffRuns_UnderlineChanges(t *testing.T) {
+	curly := style.Style{FG: style.ColorGreen}.WithUnderline(style.UnderlineCurly)
+
+	tests := []struct {
+		name string
+		next style.Style
+	}{
+		{"shape", curly.WithUnderline(style.UnderlineDashed)},
+		{"color", curly.WithUnderlineColor(style.ColorRed)},
+		{"strikethrough", curly.WithAttr(style.AttrStrikethrough)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			back, front := NewBuffer(3, 1), NewBuffer(3, 1)
+			*front.At(1, 0) = Cell{R: 'A', Style: curly}
+			*back.At(1, 0) = Cell{R: 'A', Style: tt.next}
+
+			dmg := NewDamage(3, 1)
+			dmg.AddRect(geom.Rect{W: 3, H: 1})
+
+			if runs := DiffRuns(back, front, dmg); len(runs) != 1 || runs[0].X0 != 1 || runs[0].X1 != 2 {
+				t.Errorf("DiffRuns() = %+v, want one run over x=1", runs)
+			}
+		})
+	}
+}

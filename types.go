@@ -46,6 +46,8 @@ const (
 	AttrUnderline = style.AttrUnderline
 	AttrBlink     = style.AttrBlink
 	AttrReverse   = style.AttrReverse
+
+	AttrStrikethrough = style.AttrStrikethrough
 )
 
 type (

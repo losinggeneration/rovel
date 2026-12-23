@@ -1032,6 +1032,10 @@ func (a *App) handleEvent(e Event) {
 	case ClipboardResponseEvent:
 		a.handleClipboardResponseEvent(evt)
 	case event.TerminalReplyEvent:
+		if a.presenter != nil && a.presenter.TerminalReply(evt.Sequence) {
+			a.renderer.ResetFrontBuffer()
+			a.InvalidateAll()
+		}
 		if a.opts.OnTerminalReply != nil {
 			a.opts.OnTerminalReply(evt)
 		}

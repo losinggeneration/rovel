@@ -245,3 +245,28 @@ func TestThemeResolved_ChromeStyleFn(t *testing.T) {
 		t.Errorf("resolved StyleFn BG kind = %v, want basic or default", out.BG.Kind())
 	}
 }
+
+func TestThemeResolvedUnderlineColor(t *testing.T) {
+	theme := DefaultTheme()
+	theme.Palette.Danger = theme.Palette.Danger.WithUnderline(style.UnderlineCurly).WithUnderlineColor(style.ColorRGB(255, 0, 0))
+
+	tests := []struct {
+		name string
+		cap  style.Capability
+		want style.Color
+	}{
+		{"truecolor", style.Capability{HasBasic: true, Has256Color: true, HasTrueColor: true}, style.ColorRGB(255, 0, 0)},
+		{"256", style.Capability{HasBasic: true, Has256Color: true}, style.ColorIndex(9)},
+		{"16", style.Capability{HasBasic: true}, style.ColorRed},
+		{"no color drops the color but not the shape", style.Capability{}, style.ColorDefault},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := theme.Resolved(tt.cap).Palette.Danger
+			if got.UL != tt.want || got.Underline != style.UnderlineCurly || got.Attr&style.AttrUnderline == 0 {
+				t.Errorf("Resolved danger = %+v, want curly underline in %v", got, tt.want)
+			}
+		})
+	}
+}

@@ -35,6 +35,12 @@ func TestStyleResolvedForDisplay(t *testing.T) {
 	if fg != ColorBlue || bg != ColorRed {
 		t.Fatalf("reverse resolved colors = %v/%v, want bg/base swap", fg, bg)
 	}
+
+	// SGR 7 doesn't swap the underline color (SGR 58), so reverse leaves UL alone.
+	reversed := Style{FG: ColorRed, Attr: AttrReverse | AttrUnderline, UL: ColorYellow}
+	if fg, _ := reversed.ResolvedForDisplay(base); fg != ColorBlue || Merge(base, reversed).UL != ColorYellow {
+		t.Fatalf("reverse with underline color: fg = %v, ul = %v", fg, Merge(base, reversed).UL)
+	}
 }
 
 func TestStyleDisplayRGBA(t *testing.T) {

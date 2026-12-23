@@ -33,6 +33,9 @@ type runtimePresenter interface {
 	ResetCursor()
 	ResetStyle()
 	PresentFrame(frame runtimeFrame) error
+	// TerminalReply applies a capability reply and reports whether every
+	// cell needs repainting.
+	TerminalReply(seq string) bool
 }
 
 type cellRenderer struct {
@@ -202,6 +205,10 @@ func (p *ansiPresenter) InitScreen(size geom.Size) error {
 		return err
 	}
 
+	if err := p.flusher.QueryUnderline(); err != nil {
+		return err
+	}
+
 	return p.flusher.Flush()
 }
 
@@ -261,6 +268,10 @@ func (p *ansiPresenter) ResetStyle() {
 	p.flusher.ResetStyle()
 }
 
+func (p *ansiPresenter) TerminalReply(seq string) bool {
+	return p.flusher.TerminalReply(seq)
+}
+
 func (p *ansiPresenter) PresentFrame(frame runtimeFrame) error {
 	f, ok := frame.(*cellFrame)
 	if !ok {
@@ -310,6 +321,8 @@ func (p *cellFramePresenter) RestoreScreen() error {
 func (p *cellFramePresenter) ResetCursor() {}
 
 func (p *cellFramePresenter) ResetStyle() {}
+
+func (p *cellFramePresenter) TerminalReply(string) bool { return false }
 
 func (p *cellFramePresenter) PresentFrame(frame runtimeFrame) error {
 	if p.sink == nil {

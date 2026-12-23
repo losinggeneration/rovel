@@ -187,6 +187,7 @@ func (t Theme) Resolved(c style.Capability) Theme {
 		resolved := s
 		resolved.FG = s.FG.Resolve(c)
 		resolved.BG = s.BG.Resolve(c)
+		resolved.UL = s.UL.Resolve(c)
 
 		return resolved
 	}

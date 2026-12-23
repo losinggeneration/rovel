@@ -26,10 +26,10 @@ import (
 // SDL3_ttf font style flag values. The Zyko0 binding does not export
 // named constants for these, but the bits are stable across SDL3_ttf releases.
 const (
-	ttfStyleNormal    ttf.FontStyleFlags = 0
-	ttfStyleBold      ttf.FontStyleFlags = 1
-	ttfStyleItalic    ttf.FontStyleFlags = 2
-	ttfStyleUnderline ttf.FontStyleFlags = 4
+	ttfStyleNormal        ttf.FontStyleFlags = 0
+	ttfStyleBold          ttf.FontStyleFlags = 1
+	ttfStyleItalic        ttf.FontStyleFlags = 2
+	ttfStyleStrikethrough ttf.FontStyleFlags = 8
 )
 
 var ErrNoMonospaceFont = errors.New("tui/backend/sdl3: no usable monospace font found; set Options.FontPath")
@@ -168,7 +168,7 @@ func (b *Backend) Enable() (geom.Size, error) {
 	cellW, cellH := measureFontMetrics(font, opts.CellWidth, opts.CellHeight)
 
 	b.mu.Lock()
-	b.metrics = cellsurface.Metrics{CellWidth: cellW, CellHeight: cellH}
+	b.metrics = cellsurface.Metrics{CellWidth: cellW, CellHeight: cellH, UnderlineY: underlineY(cellH, int(font.Height()), int(font.Ascent()))}
 	b.size = geom.Size{
 		W: max(1, opts.WindowWidth/cellW),
 		H: max(1, opts.WindowHeight/cellH),
@@ -308,12 +308,18 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 					return err
 				}
 
-				if cluster == " " && run.Attr&style.AttrUnderline == 0 {
-					continue
+				if cluster != " " || run.Attr&style.AttrStrikethrough != 0 {
+					if err := b.drawCell(cluster, cell, run); err != nil {
+						return err
+					}
 				}
 
-				if err := b.drawCell(cluster, cell, run); err != nil {
-					return err
+				if run.Attr&style.AttrUnderline != 0 {
+					for _, r := range metrics.UnderlineRects(run.Underline, cell) {
+						if err := b.fillRect(r, run.UL); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		}
@@ -372,7 +378,7 @@ type glyphTexture struct {
 // NOTE: unbounded cache, one texture per grapheme/style/color seen. Add LRU
 // eviction if long sessions with many colors bloat VRAM.
 func (b *Backend) glyph(cluster string, attr style.AttrMask, fg style.RGBA) (glyphTexture, error) {
-	key := glyphKey{text: cluster, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrUnderline), fg: fg}
+	key := glyphKey{text: cluster, attr: attr & (style.AttrBold | style.AttrItalic | style.AttrStrikethrough), fg: fg}
 	if g, ok := b.glyphs[key]; ok {
 		return g, nil
 	}
@@ -688,8 +694,8 @@ func ttfStyle(attr style.AttrMask) ttf.FontStyleFlags {
 		s |= ttfStyleItalic
 	}
 
-	if attr&style.AttrUnderline != 0 {
-		s |= ttfStyleUnderline
+	if attr&style.AttrStrikethrough != 0 {
+		s |= ttfStyleStrikethrough
 	}
 
 	return s
@@ -743,4 +749,10 @@ func measureFontMetrics(font *ttf.Font, fallbackW, fallbackH int) (int, int) {
 	}
 
 	return cellW, cellH
+}
+
+// underlineY is the underline's offset from the top of a cell: one pixel below
+// the baseline of a glyph centered in the cell, as drawCell places it.
+func underlineY(cellH, fontH, ascent int) int {
+	return max(0, (cellH-fontH)/2) + ascent + 1
 }
