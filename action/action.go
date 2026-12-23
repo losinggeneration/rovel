@@ -31,4 +31,13 @@ const (
 	SelectAll
 	Copy
 	Cut
+	// WordLeft and WordRight move to the start of the previous or next word,
+	// selecting with Shift. A word is a run of letters and digits.
+	WordLeft
+	WordRight
+	// DeleteWordBackward deletes back to the start of the previous word, and
+	// DeleteWordForward up to the start of the next one. Both delete the
+	// selection instead when there is one.
+	DeleteWordBackward
+	DeleteWordForward
 )

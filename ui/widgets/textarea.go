@@ -212,10 +212,27 @@ func (ta *TextArea) IsTextInputMode() bool { return !ta.readOnly }
 // ScrollY returns the current vertical scroll offset (line index).
 func (ta *TextArea) ScrollY() int { return ta.scrollY }
 
-// ScrollX returns the current horizontal scroll offset (in cells). Horizontal
-// scrolling is cursor-driven: it follows the cursor to keep it visible on lines
-// wider than the view.
+// ScrollX returns the current horizontal scroll offset (in cells). It follows
+// the cursor to keep it visible on lines wider than the view, and SetScrollX
+// moves it without moving the cursor.
 func (ta *TextArea) ScrollX() int { return ta.scrollX }
+
+// SetScrollX scrolls sideways to x cells, clamped so the widest line still
+// reaches the right edge, without moving the cursor. The next cursor movement
+// scrolls back to the cursor.
+func (ta *TextArea) SetScrollX(ctx *rovel.Ctx, x int) {
+	widest := 0
+	for _, ln := range ta.lines {
+		widest = max(widest, text.Width(ta.text[ln.startByte:ln.endByte]))
+	}
+
+	old := ta.scrollX
+	ta.scrollX = max(0, min(x, widest-ta.rect.W))
+
+	if ta.scrollX != old && ctx != nil {
+		ctx.Invalidate(ta.rect)
+	}
+}
 
 // LineCount returns the number of lines in the text.
 func (ta *TextArea) LineCount() int { return len(ta.lines) }
@@ -571,6 +588,53 @@ func (ta *TextArea) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
 			ta.deleteSelection()
 		} else {
 			ta.text, ta.cursor = text.DeleteNextCluster(ta.text, ta.cursor)
+			ta.rebuildLineIndex()
+		}
+
+		ta.anchor = -1
+		ta.desiredCol = -1
+		ta.scrollToCursor()
+		ctx.Invalidate(ta.rect)
+		ta.notifyChange(ctx)
+		ta.notifyCursorMoveIfChanged(oldCursor, reason, ctx)
+
+		return true
+	case ui.ActionWordLeft, ui.ActionWordRight:
+		if isShift(ctx) {
+			ta.ensureAnchor()
+		} else {
+			ta.anchor = -1
+		}
+
+		if act == ui.ActionWordLeft {
+			ta.cursor = text.PrevWord(ta.text, ta.cursor)
+		} else {
+			ta.cursor = text.NextWord(ta.text, ta.cursor)
+		}
+
+		ta.desiredCol = -1
+		ta.scrollToCursor()
+		ctx.Invalidate(ta.rect)
+		ta.notifyCursorMoveIfChanged(oldCursor, reason, ctx)
+
+		return true
+	case ui.ActionDeleteWordBackward, ui.ActionDeleteWordForward:
+		if ta.readOnly {
+			return false
+		}
+
+		reason = CursorMoveEdit
+
+		if ta.hasSelection() {
+			ta.deleteSelection()
+		} else {
+			r := text.Range{Start: ta.cursor, End: text.NextWord(ta.text, ta.cursor)}
+			if act == ui.ActionDeleteWordBackward {
+				r = text.Range{Start: text.PrevWord(ta.text, ta.cursor), End: ta.cursor}
+			}
+
+			ta.text, _ = text.DeleteRange(ta.text, r)
+			ta.cursor = r.Start
 			ta.rebuildLineIndex()
 		}
 

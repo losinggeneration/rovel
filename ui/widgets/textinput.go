@@ -81,8 +81,45 @@ func (t *TextInput) Rect() rovel.Rect {
 	return t.rect
 }
 
+// Layout keeps the cursor visible in the new width.
 func (t *TextInput) Layout(r rovel.Rect) {
 	t.rect = r
+	t.updateScroll()
+}
+
+// Cursor returns the cursor as a byte offset into Text.
+func (t *TextInput) Cursor() int {
+	return t.cursor
+}
+
+// SetCursor moves the cursor to the cluster boundary at or before offset,
+// clamped to the text, drops the selection and scrolls the cursor into view.
+func (t *TextInput) SetCursor(ctx *rovel.Ctx, offset int) {
+	t.cursor = text.ClampCluster(t.text, max(0, min(offset, len(t.text))))
+	t.anchor = -1
+	t.updateScroll()
+
+	if ctx != nil {
+		ctx.Invalidate(t.rect)
+	}
+}
+
+// Selection returns the selected byte range of Text, start <= end. Without a
+// selection both are the cursor.
+func (t *TextInput) Selection() (start, end int) {
+	if !t.hasSelection() {
+		return t.cursor, t.cursor
+	}
+
+	r := t.selectionRange()
+
+	return r.Start, r.End
+}
+
+// ScrollX returns the number of cells hidden on the left. Text is hidden on
+// the right when its width minus ScrollX is more than the field's width.
+func (t *TextInput) ScrollX() int {
+	return t.scrollX
 }
 
 func (t *TextInput) MinSize() geom.Size {
@@ -325,6 +362,43 @@ func (t *TextInput) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
 		}
 
 		t.cursor = len(t.text)
+		t.updateScroll()
+		ctx.Invalidate(t.rect)
+
+		return true
+	case ui.ActionWordLeft, ui.ActionWordRight:
+		if isShift {
+			if t.anchor < 0 {
+				t.anchor = t.cursor
+			}
+		} else {
+			t.anchor = -1
+		}
+
+		if act == ui.ActionWordLeft {
+			t.cursor = text.PrevWord(t.text, t.cursor)
+		} else {
+			t.cursor = text.NextWord(t.text, t.cursor)
+		}
+
+		t.updateScroll()
+		ctx.Invalidate(t.rect)
+
+		return true
+	case ui.ActionDeleteWordBackward, ui.ActionDeleteWordForward:
+		if t.hasSelection() {
+			t.deleteSelection()
+		} else {
+			r := text.Range{Start: t.cursor, End: text.NextWord(t.text, t.cursor)}
+			if act == ui.ActionDeleteWordBackward {
+				r = text.Range{Start: text.PrevWord(t.text, t.cursor), End: t.cursor}
+			}
+
+			t.text, _ = text.DeleteRange(t.text, r)
+			t.cursor = r.Start
+		}
+
+		t.anchor = -1
 		t.updateScroll()
 		ctx.Invalidate(t.rect)
 

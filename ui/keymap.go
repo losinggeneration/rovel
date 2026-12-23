@@ -80,6 +80,21 @@ func defaultTextInputBinding(k Keystroke) (Action, bool) {
 		return ActionCopy, true
 	}
 
+	// Ctrl moves and deletes by words; Shift still selects.
+	if k.Mod&^event.ModShift == event.ModCtrl {
+		switch k.Key {
+		case event.KeyLeft:
+			return ActionWordLeft, true
+		case event.KeyRight:
+			return ActionWordRight, true
+		case event.KeyBackspace:
+			return ActionDeleteWordBackward, true
+		case event.KeyDelete:
+			return ActionDeleteWordForward, true
+		default:
+		}
+	}
+
 	switch k.Key {
 	case event.KeyTab:
 		if k.Mod == 0 {

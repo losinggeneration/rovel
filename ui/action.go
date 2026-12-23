@@ -34,6 +34,11 @@ const (
 	ActionSelectAll      = action.SelectAll
 	ActionCopy           = action.Copy
 	ActionCut            = action.Cut
+
+	ActionWordLeft           = action.WordLeft
+	ActionWordRight          = action.WordRight
+	ActionDeleteWordBackward = action.DeleteWordBackward
+	ActionDeleteWordForward  = action.DeleteWordForward
 )
 
 // ActionHandler is implemented by views that can handle semantic actions.
