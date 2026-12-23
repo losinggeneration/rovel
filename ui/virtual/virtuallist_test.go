@@ -307,3 +307,24 @@ func TestVirtualListRawKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectBeforeLayoutScrollsIntoView(t *testing.T) {
+	v := NewVirtualList(VirtualListOpts{
+		RowHeight: 1,
+		Count:     func() int { return 100 },
+		RenderRow: mockRenderRow("x"),
+	})
+	v.SelectIndex(nil, 50)
+	v.Layout(geom.Rect{W: 10, H: 10})
+
+	if first, last := v.ScrollItem(), v.ScrollItem()+9; 50 < first || 50 > last {
+		t.Fatalf("selection 50 not visible: rows %d..%d", first, last)
+	}
+
+	// A layout with the same size keeps a scroll position the user chose.
+	v.ScrollTo(nil, 0)
+	v.Layout(geom.Rect{W: 20, H: 10})
+	if v.ScrollItem() != 0 {
+		t.Fatalf("same-height layout moved scroll to %d", v.ScrollItem())
+	}
+}

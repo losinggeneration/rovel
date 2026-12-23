@@ -81,10 +81,17 @@ func (v *VirtualList) Rect() geom.Rect {
 	return v.rect
 }
 
+// Layout keeps the selection visible when the number of visible rows changes,
+// which includes the first layout after a SelectIndex.
 func (v *VirtualList) Layout(r geom.Rect) {
+	oldVisible := v.visibleItems()
 	v.rect = r
 	v.clampScroll()
 	v.clampSelection()
+
+	if v.visibleItems() != oldVisible {
+		v.scrollSelectionIntoView()
+	}
 }
 
 func (v *VirtualList) MinSize() geom.Size {
