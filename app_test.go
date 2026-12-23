@@ -320,6 +320,9 @@ func TestCtx_RequestFocus(t *testing.T) {
 	if app.focusedID != ID(2) {
 		t.Errorf("Expected focusedID=2, got %d", app.focusedID)
 	}
+	if ctx.FocusedID != ID(2) {
+		t.Errorf("ctx.FocusedID=%d after RequestFocus in the same event, want 2", ctx.FocusedID)
+	}
 }
 
 func TestFocus(t *testing.T) {

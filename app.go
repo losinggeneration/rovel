@@ -1624,6 +1624,11 @@ func (a *App) setRequestFocus(id ID) {
 // already verified old != id.
 func (a *App) commitFocus(old, id ID) {
 	a.focusedID = id
+	// The shared context of the current dispatch sees the new focus too, so
+	// code after RequestFocus in the same event isn't handed the old one.
+	if a.ctx != nil {
+		a.ctx.FocusedID = id
+	}
 
 	// Update scope memory for the new focus target.
 	if id != 0 {
