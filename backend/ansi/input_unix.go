@@ -36,7 +36,11 @@ const csiLockBits = 64 | 128
 //  2. Be replayed in stateGround.
 type InputDecoder struct {
 	kittyDisambiguate bool
-	state             decodeState
+	// rawInput reports that the terminal doesn't translate CR to LF (raw mode
+	// clears ICRNL), so Enter sends CR and a lone LF is Ctrl+J. Without it,
+	// as in cooked or cbreak mode and piped input, LF is Enter.
+	rawInput bool
+	state    decodeState
 
 	utf8Buf  [4]byte
 	utf8N    int
@@ -70,7 +74,7 @@ const (
 
 // Reset discards pending input without changing the negotiated keyboard mode.
 func (d *InputDecoder) Reset() {
-	*d = InputDecoder{kittyDisambiguate: d.kittyDisambiguate}
+	*d = InputDecoder{kittyDisambiguate: d.kittyDisambiguate, rawInput: d.rawInput}
 }
 
 // PushByte processes one byte and appends any generated events to dst.
@@ -162,7 +166,7 @@ func (d *InputDecoder) Finalize(dst []event.Event) []event.Event {
 	default:
 	}
 
-	*d = InputDecoder{}
+	*d = InputDecoder{rawInput: d.rawInput}
 
 	return dst
 }
@@ -376,6 +380,11 @@ func interpretSingleByte(dst []event.Event, b byte) []event.Event {
 	})
 }
 
+// ctrlJ is the event for a lone LF in raw mode, with extra modifiers.
+func ctrlJ(mod event.ModMask) event.KeyEvent {
+	return event.KeyEvent{Key: event.KeyRune, Rune: 'j', Mod: event.ModCtrl | mod}
+}
+
 // appendLiteralByte appends a single byte as a literal KeyEvent.
 // Delegates to interpretSingleByte for the canonical mapping.
 func appendLiteralByte(dst []event.Event, b byte) []event.Event {
@@ -414,6 +423,10 @@ func (d *InputDecoder) handleGround(
 		return dst
 	}
 
+	if b == 0x0a && d.rawInput {
+		return append(dst, ctrlJ(0))
+	}
+
 	return d.pushGround(dst, b)
 }
 
@@ -431,9 +444,14 @@ func (d *InputDecoder) handleEsc(
 	// ESC + CR / LF is the xterm Alt-prefix encoding of a modified Enter,
 	// consistent with ESC + rune -> Alt+rune handled below. Emit Alt+Enter so
 	// the meta convention is uniform. Terminals with a real Shift+Enter send
-	// CSI-u (13;2u), which the decoder handles separately.
+	// CSI-u (13;2u), which the decoder handles separately. In raw mode LF is
+	// Ctrl+J, so ESC + LF is Ctrl+Alt+J.
 	case 0x0a, 0x0d:
 		d.state = stateGround
+
+		if b == 0x0a && d.rawInput {
+			return append(dst, ctrlJ(event.ModAlt))
+		}
 
 		return append(dst, event.KeyEvent{Key: event.KeyEnter, Mod: event.ModAlt})
 

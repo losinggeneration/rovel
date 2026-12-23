@@ -2041,3 +2041,46 @@ func TestInputDecoderShiftedProducedCharacters(t *testing.T) {
 		})
 	}
 }
+
+func TestInputDecoder_LineFeedInRawModeIsCtrlJ(t *testing.T) {
+	tests := []struct {
+		name  string
+		raw   bool
+		bytes []byte
+		want  event.KeyEvent
+	}{
+		{"raw CR", true, []byte{0x0d}, event.KeyEvent{Key: event.KeyEnter}},
+		{"raw LF", true, []byte{0x0a}, event.KeyEvent{Key: event.KeyRune, Rune: 'j', Mod: event.ModCtrl}},
+		{"raw ESC CR", true, []byte{0x1b, 0x0d}, event.KeyEvent{Key: event.KeyEnter, Mod: event.ModAlt}},
+		{"raw ESC LF", true, []byte{0x1b, 0x0a}, event.KeyEvent{Key: event.KeyRune, Rune: 'j', Mod: event.ModCtrl | event.ModAlt}},
+		{"cooked LF", false, []byte{0x0a}, event.KeyEvent{Key: event.KeyEnter}},
+		{"cooked ESC LF", false, []byte{0x1b, 0x0a}, event.KeyEvent{Key: event.KeyEnter, Mod: event.ModAlt}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &InputDecoder{rawInput: tt.raw}
+			var evs []event.Event
+			for _, b := range tt.bytes {
+				evs = d.PushByte(evs, b)
+			}
+			if len(evs) != 1 {
+				t.Fatalf("got %d events, want 1: %#v", len(evs), evs)
+			}
+			if k := ke(t, evs[0], 0); k != tt.want {
+				t.Fatalf("got %#v, want %#v", k, tt.want)
+			}
+		})
+	}
+}
+
+func TestInputDecoder_ResetKeepsRawInput(t *testing.T) {
+	d := &InputDecoder{rawInput: true}
+	d.Reset()
+	if !d.rawInput {
+		t.Fatal("Reset dropped rawInput")
+	}
+	_ = d.Finalize(nil)
+	if !d.rawInput {
+		t.Fatal("Finalize dropped rawInput")
+	}
+}
