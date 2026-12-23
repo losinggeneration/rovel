@@ -1083,3 +1083,56 @@ func TestANSIFlusher_TerminalReply(t *testing.T) {
 		})
 	}
 }
+
+func TestANSIFlusher_ResolvesColorsToCapability(t *testing.T) {
+	rgb := style.ColorRGB(200, 30, 40)
+	in := style.Style{FG: rgb, BG: style.ColorIndex(200), UL: rgb, Attr: style.AttrUnderline}
+
+	sgr := func(set bool, c style.Capability, s style.Style) string {
+		var buf bytes.Buffer
+		f := NewANSIFlusher(&buf)
+		f.underlineColor = true
+		if set {
+			f.SetCapability(c)
+		}
+		if err := f.emitSGR(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.w.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	resolved := func(c style.Capability) style.Style {
+		s := in
+		s.FG, s.BG, s.UL = s.FG.Resolve(c), s.BG.Resolve(c), s.UL.Resolve(c)
+		return s
+	}
+
+	basic := style.Capability{HasBasic: true}
+	tests := []struct {
+		name string
+		cap  style.Capability
+		want style.Style
+	}{
+		{"16 colors", basic, resolved(basic)},
+		{"256 colors", style.Capability{HasBasic: true, Has256Color: true}, resolved(style.Capability{HasBasic: true, Has256Color: true})},
+		{"true color", style.Capability{HasBasic: true, Has256Color: true, HasTrueColor: true}, in},
+		{"no color", style.Capability{}, style.Style{Attr: style.AttrUnderline}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, want := sgr(true, tt.cap, in), sgr(false, style.Capability{}, tt.want)
+			if got != want {
+				t.Fatalf("SGR = %q, want %q", got, want)
+			}
+		})
+	}
+
+	if got := sgr(true, basic, in); strings.Contains(got, "38;2") || strings.Contains(got, ";5;") {
+		t.Fatalf("16-color SGR has extended colors: %q", got)
+	}
+	if got := sgr(false, style.Capability{}, in); !strings.Contains(got, "38;2;200;30;40") {
+		t.Fatalf("flusher without a capability changed colors: %q", got)
+	}
+}

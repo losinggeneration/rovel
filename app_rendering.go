@@ -337,13 +337,18 @@ func (p *cellFramePresenter) PresentFrame(frame runtimeFrame) error {
 	return p.sink.PresentCellFrame(p.cellFrameFor(f))
 }
 
-func presenterForBackend(b backend.Backend, mode backend.TerminalMode, clearOnExit bool) (runtimePresenter, error) {
+// presenterForBackend chooses the presenter for b. ANSI output resolves every
+// color to capability, including colors that didn't come from the theme.
+func presenterForBackend(b backend.Backend, mode backend.TerminalMode, clearOnExit bool, capability style.Capability) (runtimePresenter, error) {
 	if sink, ok := b.(backend.CellFrameSink); ok {
 		return newCellFramePresenter(sink), nil
 	}
 
 	if t, ok := b.(backend.ANSITransport); ok {
-		return newANSIPresenter(t, mode, clearOnExit), nil
+		p := newANSIPresenter(t, mode, clearOnExit)
+		p.flusher.SetCapability(capability)
+
+		return p, nil
 	}
 
 	return nil, fmt.Errorf("%w: %T", errNoSinkOrTransport, b)

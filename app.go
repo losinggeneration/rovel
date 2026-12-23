@@ -289,7 +289,7 @@ func (a *App) Enable() error {
 	a.resizeBuffers(a.size.W, a.size.H)
 
 	// Choose the presenter for the concrete backend.
-	presenter, err := presenterForBackend(a.opts.Backend, a.opts.TerminalMode, a.opts.ClearOnExit)
+	presenter, err := presenterForBackend(a.opts.Backend, a.opts.TerminalMode, a.opts.ClearOnExit, a.capability)
 	if err != nil {
 		return unwind(err)
 	}

@@ -325,3 +325,42 @@ func TestRestoreScreenResetsCursorShape(t *testing.T) {
 		})
 	}
 }
+
+type fakeANSIBackend struct{ fakeANSITransport }
+
+func (*fakeANSIBackend) Enable() (geom.Size, error) { return geom.Size{W: 4, H: 1}, nil }
+func (*fakeANSIBackend) Restore() error             { return nil }
+func (*fakeANSIBackend) ReadEvent() Event           { return nil }
+func (*fakeANSIBackend) Size() geom.Size            { return geom.Size{W: 4, H: 1} }
+
+// Styles that don't come from the theme, such as widget overrides and colors
+// drawn directly, still reach the terminal in colors it has.
+func TestANSIPresenterResolvesDrawnColorsToCapability(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		cap  style.Capability
+		rgb  bool
+	}{
+		{"16 colors", style.Capability{HasBasic: true}, false},
+		{"true color", style.Capability{HasBasic: true, Has256Color: true, HasTrueColor: true}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			b := &fakeANSIBackend{}
+			p, err := presenterForBackend(b, backend.ModeRaw, false, tt.cap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			size := geom.Size{W: 4, H: 1}
+			r := newCellRenderer(size)
+			r.AddDamageRects([]geom.Rect{{W: 4, H: 1}})
+			f := r.Frame(size, style.Style{})
+			f.Drawer().DrawText(geom.Point{}, "x", style.Style{FG: style.ColorRGB(10, 200, 30)})
+			if err := p.PresentFrame(f); err != nil {
+				t.Fatal(err)
+			}
+			if got := bytes.Contains(b.visible, []byte("38;2;10;200;30")); got != tt.rgb {
+				t.Fatalf("RGB written=%t, want %t: %q", got, tt.rgb, b.visible)
+			}
+		})
+	}
+}

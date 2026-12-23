@@ -39,6 +39,11 @@ type ANSIFlusher struct {
 	styledUnderline bool
 	underlineColor  bool
 	queryUnderline  bool // ask the terminal with XTGETTCAP in QueryUnderline
+
+	// capability, when set, resolves every color before it's written, so a
+	// style that didn't come from a resolved palette can't send RGB to a
+	// terminal with 16 colors. Nil writes colors as they are.
+	capability *style.Capability
 }
 
 // NewANSIFlusher buffers ANSI output to w. If w has a Flush method, Flush
@@ -124,6 +129,12 @@ func (f *ANSIFlusher) QueryUnderline() error {
 	_, err := f.w.WriteString("\x1bP+q" + capSmulx + "\x1b\\\x1bP+q" + capSetulc + "\x1b\\")
 
 	return err
+}
+
+// SetCapability resolves the colors of every later SGR to c. Call ResetStyle
+// as well when changing it after output has started.
+func (f *ANSIFlusher) SetCapability(c style.Capability) {
+	f.capability = &c
 }
 
 // SetStyledUnderline turns SGR 4:x and 58 on or off. Call ResetStyle and
@@ -574,6 +585,12 @@ func (f *ANSIFlusher) emitSGR(s style.Style) error {
 	// Special case: if truly empty style, emit reset
 	if s == (style.Style{}) {
 		return emitSGRParams(f.w, []int{0})
+	}
+
+	if f.capability != nil {
+		s.FG = s.FG.Resolve(*f.capability)
+		s.BG = s.BG.Resolve(*f.capability)
+		s.UL = s.UL.Resolve(*f.capability)
 	}
 
 	// Foreground color
