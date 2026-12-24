@@ -34,6 +34,7 @@ type Backend struct {
 	glyphs   map[glyphKey]glyphTexture
 
 	renderMu sync.Mutex
+	blink    cellsurface.Blink // under renderMu
 
 	running  atomic.Bool
 	pollDone chan struct{}
@@ -185,12 +186,41 @@ func (b *Backend) Restore() error {
 }
 
 func (b *Backend) PresentCellFrame(frame backend.CellFrame) error {
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
+
 	err := b.Core.PresentCellFrame(frame)
 	if err != nil {
 		return err
 	}
 
+	b.blink.Reset(time.Now())
+
 	return b.drawFrame(frame)
+}
+
+// blinkCursor draws the last frame again when a blinking cursor turns on or
+// off. A key press turns it on, so it doesn't vanish while typing.
+func (b *Backend) blinkCursor(key bool) {
+	b.renderMu.Lock()
+	defer b.renderMu.Unlock()
+
+	frame, ok := b.LastFrame()
+	if !ok {
+		return
+	}
+
+	now := time.Now()
+
+	redraw := b.blink.Tick(now, frame)
+	if key {
+		redraw = b.blink.Reset(now)
+	}
+
+	if redraw {
+		// A failed draw is drawn again by the next frame or blink.
+		_ = b.drawFrame(frame)
+	}
 }
 
 func (b *Backend) ClipboardWrite(text string) error {
@@ -212,10 +242,8 @@ func (b *Backend) ClipboardReadRequest() error {
 	return nil
 }
 
+// drawFrame draws frame with the cursor. Call it with renderMu held.
 func (b *Backend) drawFrame(frame backend.CellFrame) error {
-	b.renderMu.Lock()
-	defer b.renderMu.Unlock()
-
 	if b.renderer == nil || b.font == nil {
 		return nil
 	}
@@ -235,7 +263,7 @@ func (b *Backend) drawFrame(frame backend.CellFrame) error {
 
 	base := style.Style{}
 	// A block cursor is the cursor cell in reverse video.
-	frame = cellsurface.BlockCursor(frame)
+	frame = cellsurface.BlockCursor(b.blink.Apply(frame))
 	for y := range frame.H {
 		runs := cellsurface.ResolveGlyphRuns(frame, y, base, opts.DefaultFG, opts.DefaultBG)
 		for _, run := range runs {
@@ -374,6 +402,8 @@ func (b *Backend) pollEvents() {
 	}()
 
 	for b.running.Load() {
+		b.blinkCursor(false)
+
 		ev := gsdl.PollEvent()
 		if ev == nil {
 			time.Sleep(8 * time.Millisecond)
@@ -410,6 +440,8 @@ func (b *Backend) pollEvents() {
 			if e.Type != gsdl.KEYDOWN {
 				continue
 			}
+
+			b.blinkCursor(true)
 
 			if b.handleCtrlModifiedKey(e.Keysym.Sym, e.Keysym.Mod) {
 				continue
