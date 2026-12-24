@@ -489,6 +489,18 @@ func (ta *TextArea) HandleAction(act ui.Action, ctx *rovel.Ctx) bool {
 
 	oldCursor := ta.cursor
 
+	// Read-only, keys resolve in the global context, where Ctrl+Left and
+	// Ctrl+Right are plain moves. Move by words with them as when editing.
+	if ta.readOnly && ctx.Mod&rovel.ModCtrl != 0 {
+		switch act {
+		case ui.ActionMoveLeft:
+			act = ui.ActionWordLeft
+		case ui.ActionMoveRight:
+			act = ui.ActionWordRight
+		default:
+		}
+	}
+
 	// Most actions are navigation; the edit cases below override this before
 	// notifying so OnCursorMove reports CursorMoveEdit for text mutations.
 	reason := CursorMoveNavigate

@@ -971,3 +971,36 @@ func TestTextAreaCursorAndSelectionGetters(t *testing.T) {
 		t.Fatalf("text %q", ta.Text())
 	}
 }
+
+// A read-only text area resolves keys in the global context, where Ctrl+arrows
+// are plain moves. It still moves by words with them, and doesn't delete.
+func TestTextAreaReadOnlyWordMoves(t *testing.T) {
+	ta := NewTextArea()
+	ctx := mkTextAreaCtx(ta)
+	ta.Layout(rovel.Rect{W: 20, H: 5})
+	ta.SetText(ctx, "foo bar baz")
+	ta.SetReadOnly(true)
+	ta.cursor = 0
+
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyRight, Mod: rovel.ModCtrl}, ctx)
+	if ta.Cursor() != 4 {
+		t.Fatalf("Ctrl+Right: cursor %d, want 4", ta.Cursor())
+	}
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyRight, Mod: rovel.ModCtrl | rovel.ModShift}, ctx)
+	if s, e := ta.Selection(); s != 4 || e != 8 {
+		t.Fatalf("Ctrl+Shift+Right: selection [%d,%d), want [4,8)", s, e)
+	}
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyLeft, Mod: rovel.ModCtrl}, ctx)
+	if ta.Cursor() != 4 || ta.hasSelection() {
+		t.Fatalf("Ctrl+Left: cursor %d selection %t, want 4 and none", ta.Cursor(), ta.hasSelection())
+	}
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyBackspace, Mod: rovel.ModCtrl}, ctx)
+	ta.HandleAction(ui.ActionDeleteWordBackward, ctx)
+	if ta.Text() != "foo bar baz" {
+		t.Fatalf("read-only text changed: %q", ta.Text())
+	}
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyRight}, ctx)
+	if ta.Cursor() != 5 {
+		t.Fatalf("plain Right: cursor %d, want 5", ta.Cursor())
+	}
+}
