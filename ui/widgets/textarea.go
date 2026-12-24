@@ -837,7 +837,9 @@ func (ta *TextArea) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 	}
 
 	old := ta.cursor
+	ta.deleteSelection()
 	ta.insertText(insert)
+	ta.anchor = -1
 	ta.desiredCol = -1
 	ta.scrollToCursor()
 	ctx.Invalidate(ta.rect)

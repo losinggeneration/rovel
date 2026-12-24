@@ -866,3 +866,34 @@ func TestTextAreaTypesJoinedEmoji(t *testing.T) {
 		t.Fatalf("text=%q cursor=%d", input.Text(), input.cursor)
 	}
 }
+
+func TestTextAreaPasteReplacesSelection(t *testing.T) {
+	tests := []struct {
+		name           string
+		text           string
+		anchor, cursor int
+		paste          string
+		want           string
+		wantCursor     int
+		wantLines      int
+	}{
+		{name: "word", text: "foo bar", anchor: 0, cursor: 3, paste: "X", want: "X bar", wantCursor: 1, wantLines: 1},
+		{name: "backwards", text: "foo bar", anchor: 3, cursor: 0, paste: "X", want: "X bar", wantCursor: 1, wantLines: 1},
+		{name: "across lines", text: "one\ntwo\nthree", anchor: 2, cursor: 9, paste: "A\nB", want: "onA\nBhree", wantCursor: 5, wantLines: 2},
+		{name: "no selection", text: "foo bar", anchor: -1, cursor: 3, paste: "X", want: "fooX bar", wantCursor: 4, wantLines: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ta := NewTextArea()
+			ctx := mkTextAreaCtx(ta)
+			ta.Layout(rovel.Rect{W: 20, H: 5})
+			ta.SetText(ctx, tt.text)
+			ta.anchor, ta.cursor = tt.anchor, tt.cursor
+			ta.Handle(event.PasteEvent{Text: tt.paste}, ctx)
+			if ta.Text() != tt.want || ta.cursor != tt.wantCursor || ta.hasSelection() || len(ta.lines) != tt.wantLines {
+				t.Fatalf("text=%q cursor=%d anchor=%d lines=%d, want %q cursor %d, no selection, %d lines",
+					ta.Text(), ta.cursor, ta.anchor, len(ta.lines), tt.want, tt.wantCursor, tt.wantLines)
+			}
+		})
+	}
+}
