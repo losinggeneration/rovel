@@ -234,3 +234,31 @@ func TestTextInputPasteReplacesSelection(t *testing.T) {
 		t.Fatalf("cursor=%d anchor=%d, want cursor after paste and no selection", input.cursor, input.anchor)
 	}
 }
+
+func TestTextInputClickSelection(t *testing.T) {
+	tests := []struct {
+		name           string
+		anchor, cursor int
+		mod            rovel.ModMask
+		wantStart      int
+		wantEnd        int
+	}{
+		{name: "click drops a selection", anchor: 0, cursor: 11, wantStart: 3, wantEnd: 3},
+		{name: "shift+click from the cursor", anchor: -1, cursor: 2, mod: rovel.ModShift, wantStart: 2, wantEnd: 3},
+		{name: "shift+click keeps the anchor", anchor: 8, cursor: 11, mod: rovel.ModShift, wantStart: 3, wantEnd: 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := NewTextInput()
+			input.Layout(rovel.Rect{X: 1, W: 20, H: 1})
+			ctx := &rovel.Ctx{FocusedID: input.ID(), Invalidate: func(rovel.Rect) {}}
+			input.SetText(ctx, "hello world")
+			input.anchor, input.cursor = tt.anchor, tt.cursor
+			input.Handle(rovel.MouseEvent{X: 4, Button: rovel.MouseButtonLeft, Action: rovel.MousePress, Mod: tt.mod}, ctx)
+			start, end := input.Selection()
+			if start != tt.wantStart || end != tt.wantEnd || input.Cursor() != 3 {
+				t.Fatalf("selection [%d,%d) cursor %d, want [%d,%d) cursor 3", start, end, input.Cursor(), tt.wantStart, tt.wantEnd)
+			}
+		})
+	}
+}

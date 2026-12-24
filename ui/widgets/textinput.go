@@ -226,6 +226,13 @@ func (t *TextInput) Handle(e rovel.Event, ctx *rovel.Ctx) bool {
 			if ctx != nil && ctx.RequestFocus != nil {
 				ctx.RequestFocus(t.id)
 			}
+			// A click places the cursor; Shift+click selects up to it.
+			if me.Mod&rovel.ModShift == 0 {
+				t.anchor = -1
+			} else if t.anchor < 0 {
+				t.anchor = t.cursor
+			}
+
 			// Convert click X to cursor position
 			col := me.X - t.rect.X + t.scrollX
 			t.cursor = text.OffsetAtColumnBias(t.text, col, text.BiasLeft)
