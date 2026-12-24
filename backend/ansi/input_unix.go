@@ -210,6 +210,8 @@ func dispatchCSIU(p0 int) event.Key {
 	case 9:
 		return event.KeyTab
 	case 10, 13:
+		// Code 10 stays Enter, unlike a raw LF: terminals report Shift+Enter
+		// as CSI 10;2u, and Kitty sends Ctrl+J as 106;5u anyway.
 		return event.KeyEnter
 	case 27:
 		return event.KeyEsc
