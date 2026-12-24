@@ -46,6 +46,7 @@ func New(size geom.Size) *Backend {
 			Mouse:          true,
 			MouseMotion:    true,
 			BracketedPaste: true,
+			CursorShapes:   true, // frames keep the shape the app asked for
 		},
 	}
 }

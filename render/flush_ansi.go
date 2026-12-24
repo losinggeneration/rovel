@@ -76,6 +76,12 @@ func cursorShapesFromEnv() bool {
 	return term != "" && term != "dumb" && !strings.HasPrefix(term, "linux")
 }
 
+// CursorShapes reports whether SetCursorShape sends DECSCUSR, so whether the
+// terminal shows the shapes asked for.
+func (f *ANSIFlusher) CursorShapes() bool {
+	return f.cursorShapes
+}
+
 func cursorShapeReset() int {
 	// XTerm uses 0 for blinking block. Patch 411 added 7 to restore the
 	// configured shape and blink. TERM keeps us from sending it to tmux.

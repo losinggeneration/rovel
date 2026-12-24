@@ -1173,6 +1173,9 @@ func TestCursorShapesFromEnv(t *testing.T) {
 			if got := decscusrPattern.MatchString(buf.String()); got != tt.want {
 				t.Fatalf("DECSCUSR written=%t, want %t: %q", got, tt.want, buf.String())
 			}
+			if f.CursorShapes() != tt.want {
+				t.Fatalf("CursorShapes()=%t, want %t", f.CursorShapes(), tt.want)
+			}
 			if !strings.Contains(buf.String(), "\x1b[?25h") {
 				t.Fatalf("cursor not shown: %q", buf.String())
 			}

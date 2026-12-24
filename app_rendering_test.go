@@ -3,6 +3,7 @@ package rovel
 import (
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -361,6 +362,48 @@ func TestANSIPresenterResolvesDrawnColorsToCapability(t *testing.T) {
 			}
 			if got := bytes.Contains(b.visible, []byte("38;2;10;200;30")); got != tt.rgb {
 				t.Fatalf("RGB written=%t, want %t: %q", got, tt.rgb, b.visible)
+			}
+		})
+	}
+}
+
+// Ctx.InputCaps.CursorShapes tells an app whether the shapes it asks for are
+// shown. Over ANSI it's whatever the flusher sends; a cell frame backend
+// reports it itself.
+func TestInputCapsCursorShapes(t *testing.T) {
+	for _, tt := range []struct {
+		name, term, override string
+		cellFrame            bool
+		want                 bool
+	}{
+		{name: "xterm", term: "xterm-256color", want: true},
+		{name: "Linux console", term: "linux"},
+		{name: "dumb", term: "dumb"},
+		{name: "forced off", term: "xterm-256color", override: "0"},
+		{name: "forced on", term: "linux", override: "1", want: true},
+		{name: "memory backend on the Linux console", term: "linux", cellFrame: true, want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TERM", tt.term)
+			t.Setenv("ROVEL_CURSOR_SHAPE", tt.override)
+			if tt.override == "" {
+				os.Unsetenv("ROVEL_CURSOR_SHAPE")
+			}
+			var be backend.Backend = &fakeANSIBackend{}
+			if tt.cellFrame {
+				be = memory.New(geom.Size{W: 4, H: 1})
+			}
+			app, err := New(AppOpts{Backend: be})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.SetRoot(newCountingRoot())
+			if err := app.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			defer app.Restore()
+			if got := app.mkCtx().InputCaps.CursorShapes; got != tt.want {
+				t.Fatalf("InputCaps.CursorShapes=%t, want %t", got, tt.want)
 			}
 		})
 	}

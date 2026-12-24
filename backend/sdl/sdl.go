@@ -162,6 +162,7 @@ func (c *Core) InputCapabilities() backend.InputCapabilities {
 		BracketedPaste: true,
 		ClipboardWrite: true,
 		ClipboardRead:  true,
+		CursorShapes:   true,
 	}
 }
 

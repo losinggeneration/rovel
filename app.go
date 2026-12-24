@@ -282,9 +282,6 @@ func (a *App) Enable() error {
 	// Resolve theme for capability
 	a.resolvedTheme = a.opts.Theme.Resolved(a.capability)
 
-	// Build the shared dispatch context now that host capabilities are known.
-	a.ctx = a.buildCtx()
-
 	// Resize buffers to the render region size.
 	a.resizeBuffers(a.size.W, a.size.H)
 
@@ -295,6 +292,14 @@ func (a *App) Enable() error {
 	}
 
 	a.presenter = presenter
+
+	// Over ANSI, the flusher decides whether cursor shapes are sent.
+	if p, ok := presenter.(*ansiPresenter); ok {
+		a.inputCaps.CursorShapes = p.flusher.CursorShapes()
+	}
+
+	// Build the shared dispatch context now that host capabilities are known.
+	a.ctx = a.buildCtx()
 
 	if err := a.presenter.InitScreen(a.size); err != nil {
 		return unwind(err)

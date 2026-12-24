@@ -102,6 +102,14 @@ type InputCapabilities struct {
 	ModifiedKeys   bool
 	ClipboardWrite bool
 	ClipboardRead  bool
+
+	// CursorShapes reports that the cursor shape asked for with
+	// SetCursorStyle is shown. Without it the terminal or window keeps its own
+	// cursor, and an app that needs the shape to mean something draws it
+	// itself. For a backend with an ANSITransport the app sets this from what
+	// it sends (see ROVEL_CURSOR_SHAPE in package render), whatever the
+	// backend reports. Blink is best-effort either way.
+	CursorShapes bool
 }
 
 // CapabilityReporter is implemented by backends that can report their capabilities.
