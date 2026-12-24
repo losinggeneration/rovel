@@ -932,3 +932,42 @@ func TestEmptyPasteDeletesSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestTextAreaCursorAndSelectionGetters(t *testing.T) {
+	ta := NewTextArea()
+	ctx := mkTextAreaCtx(ta)
+	ta.Layout(rovel.Rect{W: 20, H: 5})
+
+	check := func(step string, cursor, start, end, line, col int) {
+		t.Helper()
+		s, e := ta.Selection()
+		l, c := ta.CursorLineCol()
+		if ta.Cursor() != cursor || s != start || e != end || l != line || c != col {
+			t.Fatalf("%s: cursor %d selection [%d,%d) at %d:%d, want %d [%d,%d) at %d:%d",
+				step, ta.Cursor(), s, e, l, c, cursor, start, end, line, col)
+		}
+	}
+
+	ta.SetText(ctx, "ab\n日x")
+	check("SetText", 7, 7, 7, 1, 3)
+
+	ta.HandleAction(ui.ActionHome, ctx)
+	ctx.Mod = rovel.ModShift
+	ta.HandleAction(ui.ActionMoveRight, ctx)
+	ctx.Mod = 0
+	check("Shift+Right over a wide character", 6, 3, 6, 1, 2)
+
+	ta.Handle(rovel.KeyEvent{Key: rovel.KeyRune, Rune: 'z'}, ctx)
+	check("typing over the selection", 4, 4, 4, 1, 1)
+
+	ctx.Mod = rovel.ModShift
+	ta.HandleAction(ui.ActionMoveUp, ctx)
+	ctx.Mod = 0
+	check("Shift+Up across lines", 1, 1, 4, 0, 1)
+
+	ta.Handle(event.PasteEvent{Text: "q"}, ctx)
+	check("paste over the selection", 2, 2, 2, 0, 2)
+	if ta.Text() != "aqx" {
+		t.Fatalf("text %q", ta.Text())
+	}
+}

@@ -214,6 +214,27 @@ func (ta *TextArea) IsTextInputMode() bool { return !ta.readOnly }
 // ScrollY returns the current vertical scroll offset (line index).
 func (ta *TextArea) ScrollY() int { return ta.scrollY }
 
+// Cursor returns the cursor as a byte offset into Text.
+func (ta *TextArea) Cursor() int { return ta.cursor }
+
+// CursorLineCol returns the cursor's line, from 0, and its display column in
+// that line, in cells from 0.
+func (ta *TextArea) CursorLineCol() (line, col int) {
+	return ta.cursorLine(), ta.cursorCol()
+}
+
+// Selection returns the selected byte range of Text, start <= end. Without a
+// selection both are the cursor.
+func (ta *TextArea) Selection() (start, end int) {
+	if !ta.hasSelection() {
+		return ta.cursor, ta.cursor
+	}
+
+	r := ta.selectionRange()
+
+	return r.Start, r.End
+}
+
 // ScrollX returns the current horizontal scroll offset (in cells). It follows
 // the cursor to keep it visible on lines wider than the view, and SetScrollX
 // moves it without moving the cursor.
