@@ -23,6 +23,8 @@ type TextInputOpts struct {
 }
 
 // TextInput is a single-line text input widget with cursor navigation.
+// A paste replaces the selection, even when nothing is left of the pasted
+// text after newlines, tabs and terminal controls are removed.
 type TextInput struct {
 	id      rovel.ID
 	text    string
@@ -449,7 +451,7 @@ func (t *TextInput) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 	}
 
 	insert := sanitizeSingleLine(e.Text)
-	if insert == "" {
+	if insert == "" && !t.hasSelection() {
 		return true
 	}
 

@@ -77,6 +77,8 @@ type TextAreaOpts struct {
 }
 
 // TextArea is a multi-line text editing widget with cursor navigation.
+// A paste replaces the selection, even when nothing is left of the pasted
+// text after terminal controls are removed.
 type TextArea struct {
 	id   rovel.ID
 	rect rovel.Rect
@@ -832,7 +834,7 @@ func (ta *TextArea) handlePaste(e event.PasteEvent, ctx *rovel.Ctx) bool {
 	}
 
 	insert := text.Sanitize(strings.ReplaceAll(e.Text, "\r\n", "\n"))
-	if insert == "" {
+	if insert == "" && !ta.hasSelection() {
 		return true
 	}
 

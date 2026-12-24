@@ -897,3 +897,38 @@ func TestTextAreaPasteReplacesSelection(t *testing.T) {
 		})
 	}
 }
+
+// A paste replaces the selection with its text, even when nothing is left of
+// it after sanitizing. Without a selection, an empty paste changes nothing.
+func TestEmptyPasteDeletesSelection(t *testing.T) {
+	for _, sel := range []bool{true, false} {
+		ta := NewTextArea()
+		taCtx := mkTextAreaCtx(ta)
+		ta.Layout(rovel.Rect{W: 20, H: 5})
+		ta.SetText(taCtx, "foo bar")
+		changes := 0
+		ta.SetOnChange(func(string, *rovel.Ctx) { changes++ })
+
+		in := NewTextInput()
+		inCtx := &rovel.Ctx{FocusedID: in.ID(), Invalidate: func(rovel.Rect) {}}
+		in.Layout(rovel.Rect{W: 20, H: 1})
+		in.SetText(inCtx, "foo bar")
+
+		ta.cursor, in.cursor = 3, 3
+		want, wantChanges := "foo bar", 0
+		if sel {
+			ta.anchor, in.anchor = 0, 0
+			want, wantChanges = " bar", 1
+		}
+		for _, paste := range []string{"", "\x07"} {
+			ta.Handle(event.PasteEvent{Text: paste}, taCtx)
+			in.Handle(event.PasteEvent{Text: paste}, inCtx)
+		}
+		if ta.Text() != want || ta.hasSelection() || changes != wantChanges {
+			t.Errorf("selection=%t: TextArea %q, selection %t, %d changes; want %q, %d", sel, ta.Text(), ta.hasSelection(), changes, want, wantChanges)
+		}
+		if in.Text() != want || in.hasSelection() {
+			t.Errorf("selection=%t: TextInput %q, selection %t; want %q", sel, in.Text(), in.hasSelection(), want)
+		}
+	}
+}
