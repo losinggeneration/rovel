@@ -149,3 +149,13 @@ type funcKeymap func(KeyContext, Keystroke) (Action, bool)
 func (f funcKeymap) Resolve(ctx KeyContext, k Keystroke) (Action, bool) {
 	return f(ctx, k)
 }
+
+// Ctrl+H used to arrive as Backspace, and still deletes like it by default.
+func TestDefaultKeymapCtrlH(t *testing.T) {
+	k := Keystroke{Key: event.KeyRune, Rune: 'h', Mod: event.ModCtrl}
+	for _, ctx := range []KeyContext{KeyCtxGlobal, KeyCtxTextInput} {
+		if act, ok := (DefaultKeymap{}).Resolve(ctx, k); !ok || act != ActionDeleteBackward {
+			t.Errorf("context %v: Ctrl+H = %v, %t", ctx, act, ok)
+		}
+	}
+}

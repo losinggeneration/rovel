@@ -185,6 +185,8 @@ func (b *Backend) Enable() (geom.Size, error) {
 	b.origTermios = orig
 	// Raw mode clears ICRNL, so Enter and Ctrl+J arrive as different bytes.
 	b.decoder.rawInput = b.mode != backend.ModeCBreak
+	// The erase character is Backspace. When that's DEL, BS is Ctrl+H.
+	b.decoder.ctrlH = b.decoder.rawInput && orig.Cc[unix.VERASE] != 0x08
 
 	// Create self-pipe for waking poll using raw fds (no Go runtime involvement)
 	var pipeFds [2]int

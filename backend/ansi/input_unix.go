@@ -40,7 +40,10 @@ type InputDecoder struct {
 	// clears ICRNL), so Enter sends CR and a lone LF is Ctrl+J. Without it,
 	// as in cooked or cbreak mode and piped input, LF is Enter.
 	rawInput bool
-	state    decodeState
+	// ctrlH reports that BS isn't the erase character in raw mode, so it's
+	// Ctrl+H (and usually Ctrl+Backspace). Otherwise BS is Backspace.
+	ctrlH bool
+	state decodeState
 
 	utf8Buf  [4]byte
 	utf8N    int
@@ -74,7 +77,7 @@ const (
 
 // Reset discards pending input without changing the negotiated keyboard mode.
 func (d *InputDecoder) Reset() {
-	*d = InputDecoder{kittyDisambiguate: d.kittyDisambiguate, rawInput: d.rawInput}
+	*d = InputDecoder{kittyDisambiguate: d.kittyDisambiguate, rawInput: d.rawInput, ctrlH: d.ctrlH}
 }
 
 // PushByte processes one byte and appends any generated events to dst.
@@ -166,7 +169,7 @@ func (d *InputDecoder) Finalize(dst []event.Event) []event.Event {
 	default:
 	}
 
-	*d = InputDecoder{rawInput: d.rawInput}
+	*d = InputDecoder{rawInput: d.rawInput, ctrlH: d.ctrlH}
 
 	return dst
 }
@@ -380,9 +383,10 @@ func interpretSingleByte(dst []event.Event, b byte) []event.Event {
 	})
 }
 
-// ctrlJ is the event for a lone LF in raw mode, with extra modifiers.
-func ctrlJ(mod event.ModMask) event.KeyEvent {
-	return event.KeyEvent{Key: event.KeyRune, Rune: 'j', Mod: event.ModCtrl | mod}
+// ctrlKey is the event for Ctrl+r with extra modifiers, for the control bytes
+// that raw mode tells apart from Enter and Backspace.
+func ctrlKey(r rune, mod event.ModMask) event.KeyEvent {
+	return event.KeyEvent{Key: event.KeyRune, Rune: r, Mod: event.ModCtrl | mod}
 }
 
 // appendLiteralByte appends a single byte as a literal KeyEvent.
@@ -424,7 +428,11 @@ func (d *InputDecoder) handleGround(
 	}
 
 	if b == 0x0a && d.rawInput {
-		return append(dst, ctrlJ(0))
+		return append(dst, ctrlKey('j', 0))
+	}
+
+	if b == 0x08 && d.ctrlH {
+		return append(dst, ctrlKey('h', 0))
 	}
 
 	return d.pushGround(dst, b)
@@ -450,7 +458,7 @@ func (d *InputDecoder) handleEsc(
 		d.state = stateGround
 
 		if b == 0x0a && d.rawInput {
-			return append(dst, ctrlJ(event.ModAlt))
+			return append(dst, ctrlKey('j', event.ModAlt))
 		}
 
 		return append(dst, event.KeyEvent{Key: event.KeyEnter, Mod: event.ModAlt})
@@ -473,6 +481,13 @@ func (d *InputDecoder) handleEsc(
 		d.state = stateSS3
 
 		return dst
+
+	case 0x08:
+		if d.ctrlH {
+			d.state = stateGround
+
+			return append(dst, ctrlKey('h', event.ModAlt))
+		}
 
 	case 0x1b:
 		// ESC ESC -> emit one ESC, stay in Esc state.

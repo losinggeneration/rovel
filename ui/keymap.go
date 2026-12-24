@@ -55,6 +55,9 @@ func defaultGlobalBinding(k Keystroke) (Action, bool) {
 		if k.Rune == ' ' && k.Mod == 0 {
 			return ActionActivate, true
 		}
+		if k.Rune == 'h' && k.Mod == event.ModCtrl {
+			return ActionDeleteBackward, true // as Backspace, see defaultTextInputBinding
+		}
 	default:
 	}
 
@@ -71,6 +74,11 @@ func defaultTextInputBinding(k Keystroke) (Action, bool) {
 			return ActionCopy, true
 		case 'x':
 			return ActionCut, true
+		case 'h':
+			// Legacy terminals send BS for Ctrl+H, and it used to be
+			// Backspace. Bind it to DeleteWordBackward to have
+			// Ctrl+Backspace there.
+			return ActionDeleteBackward, true
 		}
 	}
 

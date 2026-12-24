@@ -5,6 +5,7 @@ package ansi
 import (
 	"encoding/base64"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -2082,5 +2083,40 @@ func TestInputDecoder_ResetKeepsRawInput(t *testing.T) {
 	_ = d.Finalize(nil)
 	if !d.rawInput {
 		t.Fatal("Finalize dropped rawInput")
+	}
+}
+
+// With ctrlH set (raw mode, erase character not BS), BS is Ctrl+H. DEL is
+// Backspace either way.
+func TestInputDecoder_CtrlHApartFromBackspace(t *testing.T) {
+	backspace := event.KeyEvent{Key: event.KeyBackspace}
+	ctrlHKey := event.KeyEvent{Key: event.KeyRune, Rune: 'h', Mod: event.ModCtrl}
+	tests := []struct {
+		name  string
+		ctrlH bool
+		in    []byte
+		want  []event.Event
+	}{
+		{name: "DEL", ctrlH: true, in: []byte{0x7f}, want: []event.Event{backspace}},
+		{name: "BS", ctrlH: true, in: []byte{0x08}, want: []event.Event{ctrlHKey}},
+		{name: "ESC BS", ctrlH: true, in: []byte{0x1b, 0x08}, want: []event.Event{event.KeyEvent{Key: event.KeyRune, Rune: 'h', Mod: event.ModCtrl | event.ModAlt}}},
+		{name: "BS erases", in: []byte{0x08}, want: []event.Event{backspace}},
+		{name: "DEL with BS erasing", in: []byte{0x7f}, want: []event.Event{backspace}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &InputDecoder{ctrlH: tt.ctrlH}
+			var got []event.Event
+			for _, b := range tt.in {
+				got = d.PushByte(got, b)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("got %#v, want %#v", got, tt.want)
+			}
+			d.Reset()
+			if d.ctrlH != tt.ctrlH {
+				t.Fatal("Reset lost ctrlH")
+			}
+		})
 	}
 }
